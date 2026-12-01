@@ -98,9 +98,12 @@ public sealed class BotCompanion
 
     private bool _replyViaParty;
 
-    // When it last cast a spell or applied a bandage, so a kill only trains what it used.
+    // When it last cast a spell (any, or an attack spell), applied a bandage, or ran low on
+    // mana, so a kill only trains what it used.
     internal long LastCastAt { get; private set; }
+    internal long LastOffensiveCastAt { get; private set; }
     internal long LastBandageAt { get; private set; }
+    internal long LastLowManaAt { get; private set; }
 
     // Danger judgement: foes already warned about, and a hopeless order waiting to be repeated.
     private readonly HashSet<Serial> _warned = new();
@@ -254,7 +257,9 @@ public sealed class BotCompanion
 
         // "Long ago": an hour before joining, so nothing counts as used yet.
         c.LastCastAt = Core.TickCount - 3_600_000;
+        c.LastOffensiveCastAt = c.LastCastAt;
         c.LastBandageAt = c.LastCastAt;
+        c.LastLowManaAt = c.LastCastAt;
         c._confirmUntil = Core.TickCount;
 
         c.StashValuables(bot);
@@ -360,6 +365,11 @@ public sealed class BotCompanion
             }
 
             _dead = false;
+
+            if (bot.Mana < bot.ManaMax * PartyConfig.ManaReservePercent / 100)
+            {
+                LastLowManaAt = Core.TickCount;
+            }
 
             if (CatchUp(bot, master))
             {
@@ -708,7 +718,7 @@ public sealed class BotCompanion
     //  Spells (real casts: mana, reagents, cast time and fizzles all apply)
     // =================================================================================
 
-    private static bool IsPureMage(PlayerMobile bot) =>
+    internal static bool IsPureMage(PlayerMobile bot) =>
         bot.Skills.Magery.Value >= PartyConfig.MinCombatSkill &&
         bot.Skills.Magery.Value > BestWeaponSkill(bot, out _);
 
@@ -790,6 +800,7 @@ public sealed class BotCompanion
         }
 
         _nextOffensiveCastAt = Core.TickCount + (IsPureMage(bot) ? 1500 : 6000);
+        LastOffensiveCastAt = Core.TickCount;
         return true;
     }
 

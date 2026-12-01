@@ -489,7 +489,6 @@ public static class BotPopulator
             Personas = new[]
             {
                 "A battle-scarred fighter who talks about dungeons and dangerous monsters.",
-                "A confident mage who is a little arrogant about their spells.",
                 "A ranger who prefers the wilderness to towns and speaks plainly."
             },
             Skills = new[]
@@ -501,6 +500,29 @@ public static class BotPopulator
             // kite shield need 45 Str under AOS), or EquipItem refuses it.
             Str = (70, 90), Dex = (50, 70), Int = (25, 40),
             Wants = new[] { "Sword", "Armor", "Shield", "Potion" }
+        },
+        new()
+        {
+            Job = "mage", Weight = 10, MinChat = 30, MaxChat = 65, MinGold = 1000, MaxGold = 8000,
+            Personas = new[]
+            {
+                "A confident mage who is a little arrogant about their spells.",
+                "A bookish scholar of the arcane who quotes spell theory to anyone who will listen.",
+                "A wandering battle mage who prefers a good lightning bolt to a long conversation.",
+                "A nervous apprentice mage, always counting their reagents."
+            },
+            Skills = new[]
+            {
+                (SkillName.Magery, 75.0), (SkillName.EvalInt, 70.0), (SkillName.Meditation, 65.0),
+                (SkillName.MagicResist, 50.0), (SkillName.Wrestling, 40.0)
+            },
+            // Int-heavy caster. Str.Min covers the Parties companion kit's studded chest (35 Str).
+            Str = (35, 50), Dex = (25, 40), Int = (70, 90),
+            Wants = new[]
+            {
+                "BlackPearl", "Bloodmoss", "Garlic", "Ginseng", "MandrakeRoot", "Nightshade",
+                "SpidersSilk", "SulfurousAsh", "Spellbook", "Scroll", "Robe"
+            }
         },
         new()
         {

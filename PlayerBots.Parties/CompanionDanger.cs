@@ -5,7 +5,8 @@
 //  divided by the companion's power. Both scores use what a player would judge by:
 //
 //    threat = HitsMax / 10 + 2 x average melee damage + Fame / 250
-//    power  = HitsMax / 10 + (best combat skill + Tactics) / 4
+//    power  = HitsMax / 10 + (best combat skill + Tactics, or Evaluating Intelligence
+//             for a pure mage) / 4
 //
 //  For a typical adventurer (power ~43) an orc rates ~0.6, an ogre ~1.0, a lich ~2.1 and a
 //  dragon ~3.4. CompanionGrowth uses the same ratio to scale what a kill teaches.
@@ -40,7 +41,7 @@ public static class CompanionDanger
         }
 
         var threat = bc.HitsMax / 10.0 + (bc.DamageMin + bc.DamageMax) + bc.Fame / 250.0;
-        var power = bot.HitsMax / 10.0 + (CombatSkill(bot) + bot.Skills.Tactics.Value) / 4.0;
+        var power = bot.HitsMax / 10.0 + (CombatSkill(bot) + SupportSkill(bot)) / 4.0;
 
         return threat / System.Math.Max(power, 1.0);
     }
@@ -62,6 +63,11 @@ public static class CompanionDanger
     /// <summary>The companion's best weapon skill or Magery.</summary>
     public static double CombatSkill(PlayerMobile bot) =>
         System.Math.Max(BotCompanion.BestWeaponSkill(bot, out _), bot.Skills.Magery.Value);
+
+    /// <summary>What multiplies the combat skill's damage: Tactics for a fighter, Evaluating
+    /// Intelligence for a pure mage, so equally skilled mages and fighters rate alike.</summary>
+    public static double SupportSkill(PlayerMobile bot) =>
+        BotCompanion.IsPureMage(bot) ? bot.Skills.EvalInt.Value : bot.Skills.Tactics.Value;
 
     public static string DangerousLine() => DangerousLines[Utility.Random(DangerousLines.Length)];
 

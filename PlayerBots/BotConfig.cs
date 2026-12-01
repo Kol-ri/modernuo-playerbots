@@ -169,6 +169,11 @@ public static class BotConfig
     /// <summary>playerBots.crafterIngotsWanted: how many ingots a crafter buys at once.</summary>
     public static readonly int CrafterIngotsWanted = Int("crafterIngotsWanted", 100);
 
+    /// <summary>playerBots.mageReagentsWanted: a mage keeps this many of each of the eight
+    /// reagents, restocking at an NPC shop when any falls below a quarter of it. Each hunting
+    /// round uses up a couple.</summary>
+    public static readonly int MageReagentsWanted = Int("mageReagentsWanted", 20);
+
     /// <summary>playerBots.houseDeedCost: what a builder pays for a house deed.</summary>
     public static readonly int HouseDeedCost = Int("houseDeedCost", 45000);
 

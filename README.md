@@ -9,7 +9,7 @@ resurrected, and chat with nearby players, optionally through a local LLM (Kobol
 
 | Folder | What it does | Depends on |
 |---|---|---|
-| `PlayerBots/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO, plus a one-file patch so dying bots become ghosts (recommended) |
+| `PlayerBots/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, mage, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO, plus a one-file patch so dying bots become ghosts (recommended) |
 | `PlayerBots.Parties/` (add-on) | Players invite bots into their party; a bot with combat skill joins as a companion that follows, fights, heals and takes orders. | the core, plus a two-file ModernUO patch |
 | `PlayerBots.<Name>/` (add-ons) | Optional behaviour that plugs into the core. Each add-on lives in its own folder and is switched on or off with its own setting. | the core |
 
@@ -156,9 +156,25 @@ holds what you override.
 | `ingotsToSell` | `30` | A miner sells once it holds this many. |
 | `oreToSmelt` | `24` | |
 | `crafterIngotsWanted` | `100` | Ingots a crafter buys at once. |
+| `mageReagentsWanted` | `20` | Of each of the eight reagents a mage keeps; it restocks at an NPC shop when any falls below a quarter of this. 0 = never buys. |
 | `houseDeedCost` | `45000` | What a builder pays for a house deed. |
 | `reviveDelaySeconds` | `30` | Time spent as a ghost before resurrection (see "Death"). |
 | `reviveGoldLossPercent` | `10` | Fee taken from pack gold on resurrection. |
+
+### Jobs
+
+A new bot gets a job at random, weighted as below (jobs in `disabledJobs` are skipped);
+existing bots keep theirs. `[BotCreate <name> <job>` picks one.
+
+| Job | Weight | Main skills (±10) | What it does |
+|---|---|---|---|
+| crafter | 20 | Blacksmith 75, Tailoring 60, Carpentry 55, Mining 50 | Buys ingots from an NPC (or mines its own), crafts weapons and armor at a forge, sells them |
+| adventurer | 20 | Swords 70, Tactics 70, Anatomy 60, Healing 60, Parry 50 | Travels to a dungeon waypoint, hunts for gold and gems, sells the gems |
+| merchant | 15 | Item ID 60, Arms Lore 55 | Browses player vendors and buys what it wants; sells leftovers to NPCs |
+| miner | 10 | Mining 75, Lumberjacking 50 | Mines ore, smelts it at a forge, sells the ingots |
+| mage | 10 | Magery 75, Eval Int 70, Meditation 65, Resisting Spells 50, Wrestling 40 | Hunts like an adventurer but casts, uses up reagents, and restocks them (`mageReagentsWanted` of each) at an NPC shop that sells them |
+| builder | 5 | Carpentry 65 | Saves up for a house deed and places it at a build site |
+| socialite | 3 | Musicianship 50, Peacemaking 40 | Hangs around town and window-shops; every job does this when it has nothing to do |
 
 ### Job stats
 
@@ -167,6 +183,9 @@ real player's stats would be, then starts with full hits, stamina and mana. The 
 part of the job templates (`PlayerBots/BotPopulator.cs`), like skills and gold. Every
 stat is at most 100, each job's maximums sum to 225 or less, and the body's stat cap is
 enforced on top. A bot made with `[BotCreate` and a job that has no template gets no stats.
+A stat can end one point above its range straight away: setting stats starts ModernUO's
+regeneration timers, whose passive Focus and Meditation checks can gain a stat, as they
+do for any player.
 
 | Job | Str | Dex | Int | Why |
 |---|---|---|---|---|
@@ -174,6 +193,7 @@ enforced on top. A bot made with `[BotCreate` and a job that has no template get
 | crafter | 60–80 | 30–45 | 30–45 | Smithing and mining train Str |
 | merchant | 25–40 | 25–40 | 55–75 | Lore skills train Int |
 | adventurer | 70–90 | 50–70 | 25–40 | Warrior; Str 70+ wears the full `PlayerBots.Parties` companion kit |
+| mage | 35–50 | 25–40 | 70–90 | Caster; Str 35+ wears the companion kit's studded chest |
 | miner | 70–90 | 30–45 | 20–35 | Mining and lumberjacking train Str |
 | builder | 50–70 | 35–50 | 35–50 | Carpentry trains Str, then Dex |
 
@@ -265,7 +285,9 @@ A companion rates every creature it might fight as one number, the creature's th
 divided by its own power:
 
 - threat = HitsMax / 10 + 2 × average melee damage + Fame / 250
-- power = HitsMax / 10 + (best weapon skill or Magery + Tactics) / 4
+- power = HitsMax / 10 + (best weapon skill or Magery + Tactics) / 4; a pure mage counts
+  Evaluating Intelligence instead of Tactics, so it rates about the same as an equally
+  skilled fighter
 
 For a typical adventurer an orc rates about 0.6, an ogre 1.0, a lich 2.1 and a dragon 3.4;
 a grandmaster warrior rates the dragon about 2.4. Players and bots always rate 0.
@@ -282,7 +304,9 @@ When a creature dies, every companion that damaged it in the last two minutes le
 the fight, scaled by the same rating: nothing below 0.25 (an orc teaches a strong warrior
 almost nothing), then 0.5 skill points × rating², at most 2.0 points per skill per kill,
 times `growthRate`. It raises the skills the companion used: its weapon skill and Tactics
-if it fought with a weapon, Magery if it cast, Healing if it bandaged. It also has a
+if it fought with a weapon, Magery if it cast, Evaluating Intelligence if it cast an attack
+spell, Healing if it bandaged, and half as much Meditation if it ran low on mana (companions
+do not meditate actively). It also has a
 chance of 10% × rating (at most 50%, times `growthRate`) at +1 to that skill's primary
 stat. Skill and stat locks, 100 per skill, the 700 skill total, 100 per stat and the 225
 stat total all apply, and tamed, summoned and no-award creatures teach nothing. Kills

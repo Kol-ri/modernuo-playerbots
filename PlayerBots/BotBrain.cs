@@ -73,6 +73,9 @@ public sealed class BotBrain
     /// <summary>Tick count until which a crafter should stop trying to buy ingots (shop empty).</summary>
     public long IngotShortageUntil;
 
+    /// <summary>Tick count until which a mage should stop trying to buy reagents (no shop, or empty).</summary>
+    public long ReagentShortageUntil = Core.TickCount;
+
     /// <summary>Set once a planner has logged a configuration warning, so logs don't flood.</summary>
     public bool WarnedOnce;
 
