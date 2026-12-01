@@ -133,6 +133,7 @@ public static class BotManager
         Timer.StartTimer(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), CountPlayers);
 
         Profiles.AddRange(BotProfileStore.Load());
+        ProfilesLoaded = !BotProfileStore.LoadFailed;
 
         var stagger = 0;
 
@@ -176,6 +177,9 @@ public static class BotManager
         {
             SaveProfiles();
         }
+
+        // The reverse case: bodies whose profile is gone (stale profiles were dropped above).
+        BotOrphans.CheckAtStartup();
 
         // Hook player speech. This fires for client chat only; bot Say() does not trigger it,
         // so bots will not talk to each other unless you add that explicitly (see OnSpeech).
@@ -343,6 +347,12 @@ public static class BotManager
     }
 
     public static void SaveProfiles() => BotProfileStore.Save(Profiles);
+
+    /// <summary>True once bots.json was read at start-up. False while PlayerBots is disabled
+    /// or if the file could not be read: then no body can be judged an orphan.</summary>
+    internal static bool ProfilesLoaded { get; private set; }
+
+    internal static int ProfileCount => Profiles.Count;
 
     /// <summary>The body serials that have a bot profile, dormant bots included.</summary>
     internal static HashSet<uint> ProfileSerials()

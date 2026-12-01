@@ -14,11 +14,14 @@
 //  map has no spatial index and is skipped (that is where logged-out players are kept, and
 //  bot bodies never go there).
 //
-//  [BotOrphans lists them; [BotOrphans delete deletes them.
+//  Start-up logs them, and deletes them when playerBots.removeOrphans is on (default off).
+//  [BotOrphans lists them; [BotOrphans delete (Administrator) deletes them. One that owns a
+//  house is never deleted: that would leave the house without an owner.
 // =====================================================================================
 
 using System.Collections.Generic;
 using Server.Commands;
+using Server.Logging;
 using Server.Mobiles;
 using Server.Multis;
 
@@ -26,6 +29,8 @@ namespace Server.PlayerBots;
 
 public static class BotOrphans
 {
+    private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotOrphans));
+
     public static void Configure()
     {
         CommandSystem.Register("BotOrphans", AccessLevel.GameMaster, BotOrphans_OnCommand);
@@ -59,16 +64,114 @@ public static class BotOrphans
     private static bool IsOrphan(PlayerMobile m, HashSet<uint> known) =>
         !m.Deleted && m.Account == null && !m.Player && !known.Contains(m.Serial.Value);
 
+    /// <summary>
+    /// Start-up: logs every orphan, and deletes them when playerBots.removeOrphans is on.
+    /// </summary>
+    public static void CheckAtStartup()
+    {
+        var orphans = Find();
+
+        if (orphans.Count == 0)
+        {
+            return;
+        }
+
+        var unsafeReason = WhyUnsafeToDelete(orphans);
+
+        logger.Warning(
+            "PlayerBots: {Count} orphan bot bodies (no profile){Action}",
+            orphans.Count,
+            unsafeReason != null ? $"; NOT deleting them: {unsafeReason}"
+            : BotConfig.RemoveOrphans ? ", deleting them (playerBots.removeOrphans)"
+            : "; [BotOrphans delete removes them"
+        );
+
+        foreach (var m in orphans)
+        {
+            logger.Warning("PlayerBots:   {Orphan}", Describe(m));
+        }
+
+        if (BotConfig.RemoveOrphans && unsafeReason == null)
+        {
+            var (deleted, kept) = Delete(orphans);
+            logger.Warning("PlayerBots: deleted {Deleted} orphan bot bodies, kept {Kept} that own a house", deleted, kept);
+        }
+    }
+
+    /// <summary>
+    /// Null if deleting <paramref name="orphans"/> is safe, else why not. An orphan only means
+    /// something if bots.json was read: with no profiles loaded (PlayerBots disabled, or the
+    /// file unreadable), or none at all, or at least as many orphans as bots with a profile
+    /// (a broken or replaced bots.json, not a few bodies left by an unsaved stop), every bot
+    /// would look like an orphan. Then nothing is deleted, automatically or by hand.
+    /// </summary>
+    public static string WhyUnsafeToDelete(List<PlayerMobile> orphans)
+    {
+        if (orphans.Count == 0)
+        {
+            return null;
+        }
+
+        if (!BotConfig.Enabled || !BotManager.ProfilesLoaded)
+        {
+            return "bots.json was not loaded (PlayerBots disabled, or the file could not be read)";
+        }
+
+        if (BotManager.ProfileCount == 0)
+        {
+            return "bots.json has no profiles at all";
+        }
+
+        if (orphans.Count >= BotManager.ProfileCount)
+        {
+            return $"{orphans.Count} orphans against {BotManager.ProfileCount} bots with a profile; bots.json looks broken or replaced";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Deletes orphan bodies (and what they carry). One that owns a house is kept, because
+    /// deleting it would leave the house without an owner: that needs deciding by hand.
+    /// Callers check WhyUnsafeToDelete first.
+    /// </summary>
+    public static (int Deleted, int Kept) Delete(List<PlayerMobile> orphans)
+    {
+        int deleted = 0, kept = 0;
+
+        foreach (var m in orphans)
+        {
+            if (m.Deleted)
+            {
+                continue;
+            }
+
+            if (BaseHouse.HasHouse(m))
+            {
+                kept++;
+                continue;
+            }
+
+            m.Delete();
+            deleted++;
+        }
+
+        return (deleted, kept);
+    }
+
     /// <summary>One line for a list or the log.</summary>
     public static string Describe(PlayerMobile m) =>
         $"{m.Name} ({m.Serial}) at {m.Location} on {m.Map}{(BaseHouse.HasHouse(m) ? ", owns a house" : "")}";
 
-    [Usage("BotOrphans")]
-    [Description("Lists bot bodies with no bot profile (name, serial, location, facet).")]
+    [Usage("BotOrphans [delete]")]
+    [Description("Lists bot bodies with no bot profile (name, serial, location, facet). 'delete' (Administrator) deletes them, except any that own a house.")]
     private static void BotOrphans_OnCommand(CommandEventArgs e)
     {
         var from = e.Mobile;
         var orphans = Find();
+        var delete = e.Length > 0 && e.GetString(0).InsensitiveEquals("delete");
+
+        var unsafeReason = WhyUnsafeToDelete(orphans);
 
         from.SendMessage($"{orphans.Count} orphan bot bodies:");
 
@@ -76,5 +179,25 @@ public static class BotOrphans
         {
             from.SendMessage($"  {Describe(m)}");
         }
+
+        if (unsafeReason != null)
+        {
+            from.SendMessage(33, $"These may not be real orphans and will not be deleted: {unsafeReason}.");
+        }
+
+        if (!delete || orphans.Count == 0 || unsafeReason != null)
+        {
+            return;
+        }
+
+        if (from.AccessLevel < AccessLevel.Administrator)
+        {
+            from.SendMessage("Deleting orphans needs Administrator access.");
+            return;
+        }
+
+        var (deleted, kept) = Delete(orphans);
+        logger.Information("{Staff} deleted {Deleted} orphan bot bodies, kept {Kept} that own a house", from.Name, deleted, kept);
+        from.SendMessage($"Deleted {deleted} orphan bot bodies; kept {kept} that own a house.");
     }
 }

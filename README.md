@@ -98,7 +98,19 @@ Written to `Distribution/Data/PlayerBots/` (next to `ModernUO.dll`):
 
 `bots.json` belongs to one shard and must match that shard's world save. Do not commit it
 or copy it between shards: a profile whose body is missing is dropped at start-up, and a
-body without a profile becomes a statue.
+body without a profile (an *orphan*) stands still forever.
+
+The two can drift apart on their own: `bots.json` is written the moment bots are created or
+deleted, bodies only at the next world save. A stop without a save (a crash, or stopping
+the server without `[save`) after `[BotDelete`, `[BotDeleteFacet` or `[BotRetireFacet`
+brings the bodies back without their profiles. Start-up logs every orphan it finds, and
+deletes them if `playerBots.removeOrphans` is on; `[BotOrphans` lists them and
+`[BotOrphans delete` removes them by hand. An orphan is a `PlayerMobile` with no account and
+no `Player` flag that is not in `bots.json`, so a real player's character can never be one.
+Nothing is deleted if `bots.json` was not loaded, has no profiles, or there are at least as
+many orphans as bots (that means a broken or replaced `bots.json`), and an orphan that owns
+a house is always kept (deleting it would leave the house without an owner). A deletion,
+like any change, only lasts once the world has been saved.
 
 ## Configuration
 
@@ -125,6 +137,7 @@ holds what you override.
 | `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to each. |
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
 | `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see "Job stats") up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
+| `removeOrphans` | `false` | At start-up, delete orphan bot bodies (bodies with no profile, see "Data files") instead of only logging them. Orphans that own a house are kept. |
 | `pauseWhenEmpty` | `true` | Bots freeze while no player is online. |
 | `thinkIntervalMs` | `400` | How often each bot thinks. |
 | `idleThinkMultiplier` | `10` | With no player within `playerNearbyRange`, think this many times less often. 0 = off. |
@@ -363,6 +376,7 @@ once per kind of creature and master, and every gain is logged.
 | `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint. |
 | `[BotLlm [on\|off]` | Administrator | Shows or toggles LLM chat until restart. |
 | `[BotDeleteFacet [confirm]` | Administrator | Deletes every bot, active or idle, on your facet. Without `confirm` it only counts. |
+| `[BotOrphans [delete]` | GameMaster (`delete`: Administrator) | Lists bot bodies with no profile (name, serial, location, facet, house owner). `delete` removes them, except house owners; refused if `bots.json` looks broken. |
 | `[BotAutoWaypoints` | Administrator | Builds waypoints from the world. |
 | `[BotRetireFacet <facet>` | Administrator | Deletes a facet's bots, waypoints and spawn points. |
 | `[BotResetFacet <facet> [confirm]` | Administrator | Rebuilds a replaced facet's waypoints and spawn points; keeps its bots. |

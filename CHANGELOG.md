@@ -9,6 +9,10 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 - The module version is in the code (`PlayerBots/BotVersion.cs`), logged at start-up as
   "PlayerBots X.Y.Z loaded" and shown in the `[BotList` header. This changelog and a
   release procedure (`CLAUDE.md`) were added.
+- Orphan bot bodies (a body whose profile is gone, left by a stop without a save after
+  deleting bots): start-up logs them, and deletes them with the new setting
+  `playerBots.removeOrphans` (default off). `[BotOrphans` lists them, `[BotOrphans delete`
+  removes them. Never deleted when `bots.json` looks broken, or when the orphan owns a house.
 
 ## v1.2.0 (2026-12-01)
 

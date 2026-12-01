@@ -121,6 +121,11 @@ public static class BotConfig
     /// 0). Never lowers a stat or exceeds the stat cap.</summary>
     public static readonly bool RaiseStatsOnStartup = Bool("raiseStatsOnStartup", true);
 
+    /// <summary>playerBots.removeOrphans: at start-up, delete orphan bot bodies (bot bodies
+    /// whose profile is gone, see BotOrphans) instead of only logging them. Orphans that own a
+    /// house are never deleted automatically.</summary>
+    public static readonly bool RemoveOrphans = Bool("removeOrphans", false);
+
     /// <summary>playerBots.pauseWhenEmpty: bots freeze while no real player is online (saves
     /// CPU, stops the economy drifting unwatched) and resume when someone logs in.</summary>
     public static readonly bool PauseWhenEmpty = Bool("pauseWhenEmpty", true);
