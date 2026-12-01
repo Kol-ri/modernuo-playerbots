@@ -1,0 +1,646 @@
+// =====================================================================================
+//  PlayerBots / BotManager.cs
+//
+//  Starts everything up, owns the list of brains, listens for player speech, and
+//  provides the admin commands.
+//
+//  ModernUO calls these static methods by name when it loads scripts:
+//    Configure()   - very early, before the world loads (register commands here)
+//    Initialize()  - after the world is loaded (bodies exist now, so start brains here)
+//
+//  COMMANDS (GameMaster+)
+//    [BotCreate <name> [job]      Make a new bot where you are standing
+//    [BotList                     List bots and where they are
+//    [BotDelete <name>            Remove a bot and its body
+//    [BotUnstick [range]          Send every bot within range (default 30) of you home
+//    [BotResetFacet <facet> [confirm]   (Administrator) After a facet's map is replaced:
+//                                 rebuild its waypoints/spawn points and rehome its bots
+// =====================================================================================
+
+using System;
+using System.Collections.Generic;
+using Server.Commands;
+using Server.Items;
+using Server.Logging;
+using Server.Mobiles;
+using Server.Network;
+using Server.Regions;
+
+namespace Server.PlayerBots;
+
+public static class BotManager
+{
+    private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotManager));
+
+    private static readonly List<BotProfile> Profiles = new();
+    private static readonly Dictionary<uint, BotBrain> Brains = new();
+
+    private static readonly string[] SamplePersonas =
+    {
+        "A grumpy old blacksmith who talks in short sentences and complains about prices.",
+        "A cheerful young mage who loves to chat and asks lots of questions.",
+        "A cautious merchant who is always looking for a bargain and is suspicious of strangers.",
+        "A laid-back adventurer who has been playing since the beta and uses old-school UO slang.",
+        "A shy tailor who rarely says much but is helpful when asked directly."
+    };
+
+    public static void Configure()
+    {
+        CommandSystem.Register("BotCreate", AccessLevel.GameMaster, BotCreate_OnCommand);
+        CommandSystem.Register("BotList", AccessLevel.GameMaster, BotList_OnCommand);
+        CommandSystem.Register("BotDelete", AccessLevel.GameMaster, BotDelete_OnCommand);
+        CommandSystem.Register("BotPopulate", AccessLevel.GameMaster, BotPopulate_OnCommand);
+        CommandSystem.Register("BotAddSpawn", AccessLevel.GameMaster, BotAddSpawn_OnCommand);
+        CommandSystem.Register("BotRetireFacet", AccessLevel.Administrator, BotRetireFacet_OnCommand);
+        CommandSystem.Register("BotAddTownSpawns", AccessLevel.GameMaster, BotAddTownSpawns_OnCommand);
+        CommandSystem.Register("BotResetFacet", AccessLevel.Administrator, BotResetFacet_OnCommand);
+        CommandSystem.Register("BotUnstick", AccessLevel.GameMaster, BotUnstick_OnCommand);
+    }
+
+    /// <summary>True if this mobile is one of the bots.</summary>
+    internal static bool IsBot(Mobile m) => m != null && Brains.ContainsKey(m.Serial.Value);
+
+    /// <summary>How many real players (clients with a character) are online. Bots freeze at 0.</summary>
+    public static int PlayersOnline { get; private set; }
+
+    private static void CountPlayers()
+    {
+        var n = 0;
+
+        foreach (var ns in NetState.Instances)
+        {
+            if (ns.Mobile != null)
+            {
+                n++;
+            }
+        }
+
+        PlayersOnline = n;
+    }
+
+    public static void Initialize()
+    {
+        if (!BotConfig.Enabled)
+        {
+            return;
+        }
+
+        // Count once now and then every 2 seconds. Cheap, and avoids every bot scanning clients.
+        CountPlayers();
+        Timer.StartTimer(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), CountPlayers);
+
+        Profiles.AddRange(BotProfileStore.Load());
+
+        var stagger = 0;
+
+        var stale = 0;
+
+        // Iterate a copy: profiles whose body is gone are removed from the list.
+        foreach (var profile in Profiles.ToArray())
+        {
+            // The body was saved by ModernUO. If a GM deleted it (e.g. [ClearFacet, [Delete),
+            // drop the profile so it doesn't warn on every start-up.
+            if (World.FindMobile((Serial)profile.Serial) is not PlayerMobile)
+            {
+                logger.Information("Bot {Name}: body {Serial} no longer exists, removing its profile", profile.Name, profile.Serial);
+                Profiles.Remove(profile);
+                stale++;
+                continue;
+            }
+
+            StartBrain(profile, stagger);
+            stagger = (stagger + 37) % BotConfig.ThinkIntervalMs; // Spread starts across the interval.
+        }
+
+        if (stale > 0)
+        {
+            SaveProfiles();
+        }
+
+        // Hook player speech. This fires for client chat only; bot Say() does not trigger it,
+        // so bots will not talk to each other unless you add that explicitly (see OnSpeech).
+        EventSink.Speech += OnSpeech;
+
+        logger.Information("PlayerBots: {Count} bots started", Brains.Count);
+
+        // Optional: keep the population at BotConfig.AutoPopulateTarget (0 = off).
+        if (BotConfig.AutoPopulateTarget > 0)
+        {
+            BotPopulator.TopUp();
+        }
+    }
+
+    private static void StartBrain(BotProfile profile, int staggerMs)
+    {
+        var brain = new BotBrain(profile);
+        Brains[profile.Serial] = brain;
+        brain.Start(staggerMs);
+    }
+
+    // ---- Speech -------------------------------------------------------------------
+
+    private static void OnSpeech(SpeechEventArgs e)
+    {
+        var speaker = e.Mobile;
+
+        // Only react to real players (they have a NetState) speaking in the open.
+        if (speaker?.Map == null || speaker.NetState == null || string.IsNullOrWhiteSpace(e.Speech))
+        {
+            return;
+        }
+
+        // IDEA: to let bots chat with EACH OTHER, call brain.OnHeard from DeliverReply for
+        // other bots in range - but add a depth/cooldown cap or they will talk forever.
+
+        foreach (var m in speaker.Map.GetMobilesInRange<PlayerMobile>(speaker.Location, BotConfig.HearingRange))
+        {
+            if (m != speaker && Brains.TryGetValue(m.Serial.Value, out var brain))
+            {
+                brain.OnHeard(speaker, e.Speech);
+            }
+        }
+    }
+
+    // ---- Build sites --------------------------------------------------------------
+
+    /// <summary>Plots come from BuildSite waypoints ([BotAddWaypoint BuildSite ...); each is used once.</summary>
+    public static bool TryReserveBuildSite(PlayerMobile bot, out Point3D site) =>
+        BotWaypoints.TakeBuildSite(bot.Map, out site);
+
+    // ---- Commands -----------------------------------------------------------------
+
+    [Usage("BotCreate <name> [job]")]
+    [Description("Creates a player bot at your location. Jobs: socialite, crafter, miner, adventurer, merchant, builder")]
+    private static void BotCreate_OnCommand(CommandEventArgs e)
+    {
+        var gm = e.Mobile;
+
+        if (e.Length < 1)
+        {
+            gm.SendMessage("Usage: [BotCreate <name> [job]");
+            return;
+        }
+
+        if (Brains.Count >= BotConfig.MaxBots)
+        {
+            gm.SendMessage($"Bot limit ({BotConfig.MaxBots}) reached.");
+            return;
+        }
+
+        var name = e.GetString(0);
+        var job = e.Length > 1 ? e.GetString(1) : "socialite";
+
+        // If the job matches a template (socialite, crafter, ...) it gets that template's
+        // skills, wants and gold; otherwise it is a plain bot with the sample personas.
+        var profile = SpawnBot(name, job, gm.Map, gm.Location, Utility.RandomBool(), BotPopulator.FindJob(job));
+        SaveProfiles();
+
+        gm.SendMessage($"Created bot {name} ({job}). Edit Data/PlayerBots/bots.json to customise their persona.");
+    }
+
+    [Usage("BotPopulate <count> [here [radius]]")]
+    [Description("Creates many bots at once, spread over the spawn points (or around you with 'here').")]
+    private static void BotPopulate_OnCommand(CommandEventArgs e)
+    {
+        var gm = e.Mobile;
+
+        if (e.Length < 1 || e.GetInt32(0) < 1)
+        {
+            gm.SendMessage("Usage: [BotPopulate <count> [here [radius]]");
+            return;
+        }
+
+        var count = Math.Min(e.GetInt32(0), BotConfig.MaxBots - BotCount);
+
+        if (count < 1)
+        {
+            gm.SendMessage($"Bot limit ({BotConfig.MaxBots}) reached.");
+            return;
+        }
+
+        var here = e.Length > 1 && e.GetString(1).Equals("here", StringComparison.OrdinalIgnoreCase);
+        var radius = here && e.Length > 2 ? Math.Clamp(e.GetInt32(2), 1, 50) : 12;
+
+        var made = BotPopulator.Populate(count, here ? gm : null, radius);
+
+        gm.SendMessage($"Created {made} of {count} bots. Total now {BotCount}.");
+
+        if (made < count)
+        {
+            gm.SendMessage("Some spawn attempts failed (no valid tiles). Check spawnpoints.json or use [BotAddSpawn.");
+        }
+    }
+
+    [Usage("BotAddSpawn [radius]")]
+    [Description("Adds your current location as a bot spawn point (radius in tiles, default 10).")]
+    private static void BotAddSpawn_OnCommand(CommandEventArgs e)
+    {
+        var radius = e.Length > 0 ? Math.Clamp(e.GetInt32(0), 1, 50) : 10;
+        BotPopulator.AddSpawnPoint(e.Mobile, radius, $"Added by {e.Mobile.Name}");
+        e.Mobile.SendMessage($"Spawn point added at {e.Mobile.Location} (radius {radius}). {BotPopulator.SpawnPoints.Count} total.");
+    }
+
+    // ---- Spawning (used by [BotCreate and BotPopulator) ------------------------------
+
+    public static int BotCount => Brains.Count;
+
+    public static bool NameInUse(string name)
+    {
+        foreach (var p in Profiles)
+        {
+            if (p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static void SaveProfiles() => BotProfileStore.Save(Profiles);
+
+    // ---- Facet changes (e.g. replacing Felucca's map) ------------------------------------
+
+    [Usage("BotRetireFacet <facet>")]
+    [Description("For when a facet's map is replaced: deletes the bots living there, removes that facet's waypoints and spawn points, and limits 'Both' entries to the other facets.")]
+    private static void BotRetireFacet_OnCommand(CommandEventArgs e)
+    {
+        if (e.Length < 1)
+        {
+            e.Mobile.SendMessage("Usage: [BotRetireFacet <facet>   e.g. [BotRetireFacet Felucca");
+            return;
+        }
+
+        var facet = e.GetString(0);
+
+        // Where "Both" entries should now point: the other configured facets.
+        string other = null;
+        foreach (var f in BotConfig.Facets)
+        {
+            if (!f.Equals(facet, StringComparison.OrdinalIgnoreCase))
+            {
+                other = f;
+                break;
+            }
+        }
+
+        // 1. Bots living on that facet.
+        var doomed = new List<(uint Serial, BotBrain Brain)>();
+        foreach (var (serial, brain) in Brains)
+        {
+            var body = brain.Body;
+            if (brain.Profile.HomeMap.Equals(facet, StringComparison.OrdinalIgnoreCase) ||
+                body?.Map?.Name.Equals(facet, StringComparison.OrdinalIgnoreCase) == true)
+            {
+                doomed.Add((serial, brain));
+            }
+        }
+
+        foreach (var (serial, brain) in doomed)
+        {
+            brain.Stop();
+            brain.Body?.Delete();
+            Brains.Remove(serial);
+            Profiles.Remove(brain.Profile);
+        }
+
+        SaveProfiles();
+
+        // 2. Waypoints.
+        var wpRemoved = BotWaypoints.All.RemoveAll(w => w.Map.Equals(facet, StringComparison.OrdinalIgnoreCase));
+        var wpChanged = 0;
+        foreach (var w in BotWaypoints.All)
+        {
+            if (other != null && w.Map.Equals("Both", StringComparison.OrdinalIgnoreCase))
+            {
+                w.Map = other;
+                wpChanged++;
+            }
+        }
+
+        BotWaypoints.SaveNow();
+
+        // 3. Spawn points.
+        var spRemoved = BotPopulator.SpawnPoints.RemoveAll(s => s.Map.Equals(facet, StringComparison.OrdinalIgnoreCase));
+        foreach (var s in BotPopulator.SpawnPoints)
+        {
+            if (other != null && s.Map.Equals("Both", StringComparison.OrdinalIgnoreCase))
+            {
+                s.Map = other;
+            }
+        }
+
+        BotPopulator.SaveSpawnPoints();
+
+        e.Mobile.SendMessage(
+            66,
+            $"{facet}: deleted {doomed.Count} bots, {wpRemoved} waypoints and {spRemoved} spawn points; " +
+            $"{wpChanged} 'Both' waypoints now {other ?? "unchanged"}."
+        );
+    }
+
+    [Usage("BotUnstick [range]")]
+    [Description("Sends every bot within range (default 30 tiles) of you to its home, or a town if its home is unusable.")]
+    private static void BotUnstick_OnCommand(CommandEventArgs e)
+    {
+        var from = e.Mobile;
+        var range = e.Length > 0 ? Math.Clamp(e.GetInt32(0), 1, 200) : 30;
+        var moved = 0;
+
+        foreach (var brain in Brains.Values)
+        {
+            var body = brain.Body;
+            if (body != null && body.Map == from.Map && body.InRange(from.Location, range))
+            {
+                brain.Rescue(body, $"unstuck by {from.Name}");
+                moved++;
+            }
+        }
+
+        from.SendMessage(moved > 0 ? 66 : 0, $"Sent {moved} bot(s) within {range} tiles home.");
+    }
+
+    [Usage("BotResetFacet <facet> [confirm]")]
+    [Description("For a facet whose map was replaced: rebuilds its waypoints and spawn points from the new map and moves its bots to the new towns. Bots are kept.")]
+    private static void BotResetFacet_OnCommand(CommandEventArgs e)
+    {
+        var from = e.Mobile;
+
+        if (e.Length < 1)
+        {
+            from.SendMessage("Usage: [BotResetFacet <facet> [confirm]   e.g. [BotResetFacet Felucca");
+            return;
+        }
+
+        Map map;
+        try
+        {
+            map = Map.Parse(e.GetString(0));
+        }
+        catch
+        {
+            map = null;
+        }
+
+        if (map == null || map == Map.Internal)
+        {
+            from.SendMessage(33, $"Unknown facet '{e.GetString(0)}'.");
+            return;
+        }
+
+        var facet = map.Name;
+        var confirm = e.Length > 1 && e.GetString(1).Equals("confirm", StringComparison.OrdinalIgnoreCase);
+
+        // "Both" entries were made for Britannia's layout; they move to the other facet.
+        string other = null;
+        foreach (var f in BotConfig.Facets)
+        {
+            if (!f.Equals(facet, StringComparison.OrdinalIgnoreCase))
+            {
+                other = f;
+                break;
+            }
+        }
+
+        bool IsFacet(string name) => name.Equals(facet, StringComparison.OrdinalIgnoreCase);
+        bool IsBoth(string name) => name.Equals("Both", StringComparison.OrdinalIgnoreCase);
+
+        var wpFacet = BotWaypoints.All.FindAll(w => IsFacet(w.Map)).Count;
+        var wpBoth = BotWaypoints.All.FindAll(w => IsBoth(w.Map)).Count;
+        var spFacet = BotPopulator.SpawnPoints.FindAll(s => IsFacet(s.Map)).Count;
+        var spBoth = BotPopulator.SpawnPoints.FindAll(s => IsBoth(s.Map)).Count;
+
+        var bots = new List<BotBrain>();
+        foreach (var brain in Brains.Values)
+        {
+            if (brain.Body?.Map == map || IsFacet(brain.Profile.HomeMap))
+            {
+                bots.Add(brain);
+            }
+        }
+
+        var bothTo = other != null ? $"moved to {other}" : "removed";
+
+        if (!confirm)
+        {
+            from.SendMessage($"[BotResetFacet {facet}] would:");
+            from.SendMessage($"  remove {wpFacet} {facet} waypoints and {spFacet} {facet} spawn points (made for the old map);");
+            from.SendMessage($"  {bothTo}: {wpBoth} 'Both' waypoints and {spBoth} 'Both' spawn points;");
+            from.SendMessage($"  add spawn points at every {facet} town and rebuild its waypoints from its NPCs, mines and dungeons;");
+            from.SendMessage($"  give {bots.Count} bots a new home in those towns and move them there. No bots are deleted.");
+            from.SendMessage($"Run [BotResetFacet {facet} confirm to do it.");
+            return;
+        }
+
+        // 1. Waypoints and spawn points made for the old map.
+        BotWaypoints.All.RemoveAll(w => IsFacet(w.Map) || (other == null && IsBoth(w.Map)));
+        BotPopulator.SpawnPoints.RemoveAll(s => IsFacet(s.Map) || (other == null && IsBoth(s.Map)));
+
+        foreach (var w in BotWaypoints.All)
+        {
+            if (IsBoth(w.Map))
+            {
+                w.Map = other;
+            }
+        }
+
+        foreach (var s in BotPopulator.SpawnPoints)
+        {
+            if (IsBoth(s.Map))
+            {
+                s.Map = other;
+            }
+        }
+
+        // 2. New spawn points: one per town on the new map.
+        var towns = 0;
+        foreach (var region in Region.Regions)
+        {
+            if (region.Map == map && region is TownRegion && region.GoLocation != Point3D.Zero)
+            {
+                var p = region.GoLocation;
+                BotPopulator.SpawnPoints.Add(new SpawnPoint { Map = facet, X = p.X, Y = p.Y, Z = p.Z, Radius = 12, Label = region.Name });
+                towns++;
+            }
+        }
+
+        BotPopulator.SaveSpawnPoints();
+
+        // 3. New waypoints from the new map's bankers, smiths, mountains and dungeons.
+        var summary = BotAutoWaypoints.Generate(new List<Map> { map });
+
+        // 4. Rehome the bots in the new towns.
+        var moved = 0;
+        foreach (var brain in bots)
+        {
+            if (BotPopulator.TryPickSpawnSpot(map, out var spot))
+            {
+                brain.Relocate(map, spot);
+                moved++;
+            }
+        }
+
+        SaveProfiles();
+
+        from.SendMessage(66, $"{facet} reset: {towns} town spawn points; {summary.ToLowerInvariant()}");
+        from.SendMessage(66, $"{moved} of {bots.Count} bots moved to new homes. {wpBoth} 'Both' waypoints and {spBoth} 'Both' spawn points {bothTo}.");
+
+        if (towns == 0)
+        {
+            from.SendMessage(33, $"No town regions found on {facet} - bots couldn't be moved. Are the new map's regions loaded?");
+        }
+    }
+
+    [Usage("BotAddTownSpawns [radius]")]
+    [Description("Adds a bot spawn point at every town region on your current facet.")]
+    private static void BotAddTownSpawns_OnCommand(CommandEventArgs e)
+    {
+        var map = e.Mobile.Map;
+        var radius = e.Length > 0 ? Math.Clamp(e.GetInt32(0), 1, 50) : 12;
+        var added = 0;
+
+        foreach (var region in Region.Regions)
+        {
+            if (region.Map != map || region is not TownRegion || region.GoLocation == Point3D.Zero)
+            {
+                continue;
+            }
+
+            var p = region.GoLocation;
+            BotPopulator.SpawnPoints.Add(new SpawnPoint
+            {
+                Map = map.Name, X = p.X, Y = p.Y, Z = p.Z, Radius = radius, Label = region.Name
+            });
+            added++;
+        }
+
+        BotPopulator.SaveSpawnPoints();
+        e.Mobile.SendMessage($"Added {added} town spawn points on {map.Name}.");
+    }
+
+    /// <summary>
+    /// Creates one bot (body + profile + brain) and puts it in the world.
+    /// Does NOT write bots.json - call SaveProfiles() after a batch.
+    /// Returns null if the cap is reached.
+    /// </summary>
+    public static BotProfile SpawnBot(string name, string job, Map map, Point3D location, bool female, JobTemplate template)
+    {
+        if (Brains.Count >= BotConfig.MaxBots)
+        {
+            return null;
+        }
+
+        var body = CreateBody(name, female);
+        body.MoveToWorld(location, map);
+
+        var profile = new BotProfile
+        {
+            Serial = body.Serial.Value,
+            Name = name,
+            Job = job,
+            Persona = SamplePersonas[Utility.Random(SamplePersonas.Length)],
+            HomeX = location.X,
+            HomeY = location.Y,
+            HomeZ = location.Z,
+            HomeMap = map?.Name ?? "Felucca",
+            WantList = { "Sword", "Mace", "Armor", "Spellbook" } // Overwritten below if a template applies
+        };
+
+        if (template != null)
+        {
+            BotPopulator.ApplyTemplate(template, profile, body);
+        }
+        else
+        {
+            body.Backpack?.DropItem(new Gold(2000)); // Plain bot: flat starting gold
+        }
+
+        Profiles.Add(profile);
+        StartBrain(profile, Utility.Random(BotConfig.ThinkIntervalMs));
+
+        return profile;
+    }
+
+    [Usage("BotList")]
+    [Description("Lists all bots.")]
+    private static void BotList_OnCommand(CommandEventArgs e)
+    {
+        e.Mobile.SendMessage($"{Brains.Count} bots:");
+
+        foreach (var brain in Brains.Values)
+        {
+            var body = brain.Body;
+            e.Mobile.SendMessage($"  {brain.Profile.Name} ({brain.Profile.Job}) at {body?.Location} on {body?.Map}");
+        }
+    }
+
+    [Usage("BotDelete <name>")]
+    [Description("Deletes a bot and its body.")]
+    private static void BotDelete_OnCommand(CommandEventArgs e)
+    {
+        if (e.Length < 1)
+        {
+            e.Mobile.SendMessage("Usage: [BotDelete <name>");
+            return;
+        }
+
+        var name = e.GetString(0);
+
+        foreach (var (serial, brain) in Brains)
+        {
+            if (!brain.Profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            brain.Stop();
+            brain.Body?.Delete();
+            Brains.Remove(serial);
+            Profiles.Remove(brain.Profile);
+            BotProfileStore.Save(Profiles);
+            e.Mobile.SendMessage($"Deleted {name}.");
+            return; // We modified the collection; stop enumerating.
+        }
+
+        e.Mobile.SendMessage($"No bot named {name}.");
+    }
+
+    // ---- Body creation ------------------------------------------------------------
+
+    /// <summary>Basic clothes. Also used after a bot is resurrected (death strips the clothes).</summary>
+    public static void DressBot(PlayerMobile body)
+    {
+        body.AddItem(new Shirt(Utility.RandomNeutralHue()));
+        body.AddItem(new LongPants(Utility.RandomNeutralHue()));
+        body.AddItem(new Shoes());
+    }
+
+    /// <summary>
+    /// Builds a basic human PlayerMobile. Customise freely: skills, clothes, starting gold,
+    /// house deed, etc. Give each job its own skill set so crafters can actually craft.
+    /// </summary>
+    private static PlayerMobile CreateBody(string name, bool female)
+    {
+        var body = new PlayerMobile
+        {
+            Name = name,
+            Female = female,
+            Body = female ? 0x191 : 0x190,
+            Race = Race.Human,
+            AccessLevel = AccessLevel.Player
+        };
+
+        body.Hue = body.Race.RandomSkinHue();
+        body.HairItemID = body.Race.RandomHair(female);
+        body.HairHue = body.Race.RandomHairHue();
+
+        // Pack + clothes. Without a Backpack the bot can't hold gold or items.
+        body.AddItem(new Backpack { Movable = false });
+        DressBot(body);
+
+        // Gold and skills are NOT set here: SpawnBot gives flat gold to plain bots, and
+        // BotPopulator.ApplyTemplate gives job-specific skills and gold to templated bots.
+
+        return body;
+    }
+}

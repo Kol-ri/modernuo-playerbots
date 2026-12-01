@@ -1,0 +1,424 @@
+// =====================================================================================
+//  PlayerBots / BotWaypoints.cs
+//
+//  Waypoints are the places bots go to work: mines, forges, trees, dungeon entrances and
+//  hangouts (taverns, bank steps). You create them in game by standing at the spot:
+//
+//    [BotAddWaypoint Mine "Minoc mine"       Stand next to a good ore vein
+//    [BotAddWaypoint Forge "Britain forge"   Stand next to a forge (crafters smelt/craft here)
+//    [BotAddWaypoint Dungeon "Despise"       Stand at the entrance (adventurers "hunt" here)
+//    [BotAddWaypoint Hangout "Britain bank"  Socialites and merchants idle here
+//    [BotAddWaypoint Tree "Yew forest"       (not used yet - ready for a lumberjack job)
+//    [BotAddWaypoint BuildSite "Plot 1" this Stand where a builder bot should click its house
+//                                            deed. Each plot is used once, then removed.
+//    [BotListWaypoints
+//    [BotRemoveWaypoint <number>             Number as shown by [BotListWaypoints
+//    [BotCheckWaypoints [fix]                Tests every waypoint on each facet it applies to;
+//                                            'fix' removes unusable ones (e.g. inside rock)
+//
+//  Add "this" as a third word to limit the waypoint to your current facet. By default a
+//  waypoint is stored as "Both" and works on every facet in BotConfig.Facets, because mines
+//  and towns are at the same coordinates on Felucca and Trammel.
+//
+//  Stored in Data/PlayerBots/waypoints.json - you can also edit that file by hand
+//  (while the server is stopped).
+// =====================================================================================
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using Server.Commands;
+using Server.Engines.Harvest;
+using Server.Logging;
+
+namespace Server.PlayerBots;
+
+public class Waypoint
+{
+    public string Kind { get; set; } = "Mine";   // Mine, Forge, Tree, Dungeon, Hangout
+    public string Map { get; set; } = "Both";    // "Both", "Felucca", "Trammel", ...
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Z { get; set; }
+    public string Label { get; set; } = "";
+
+    public Point3D Location => new(X, Y, Z);
+
+    public bool AppliesTo(Map map) =>
+        map != null &&
+        (Map.Equals("Both", StringComparison.OrdinalIgnoreCase) ||
+         Map.Equals(map.Name, StringComparison.OrdinalIgnoreCase));
+}
+
+public static class BotWaypoints
+{
+    private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotWaypoints));
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    public static readonly string[] Kinds = { "Mine", "Forge", "Tree", "Dungeon", "Hangout", "BuildSite" };
+
+    /// <summary>
+    /// Hands a free house plot to a builder bot and REMOVES it from the list, so each plot is
+    /// used once. Use "this" when adding BuildSite waypoints (see [BotAddWaypoint) so a plot
+    /// on Felucca isn't spent by a Trammel bot.
+    /// </summary>
+    public static bool TakeBuildSite(Map map, out Point3D site)
+    {
+        for (var i = 0; i < All.Count; i++)
+        {
+            var wp = All[i];
+
+            if (wp.Kind.Equals("BuildSite", StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map))
+            {
+                site = wp.Location;
+                All.RemoveAt(i);
+                Save();
+                return true;
+            }
+        }
+
+        site = default;
+        return false;
+    }
+
+    private static List<Waypoint> _all;
+
+    private static string FilePath => Path.Combine(AppContext.BaseDirectory, "Data", "PlayerBots", "waypoints.json");
+
+    public static List<Waypoint> All
+    {
+        get
+        {
+            if (_all != null)
+            {
+                return _all;
+            }
+
+            try
+            {
+                if (File.Exists(FilePath))
+                {
+                    _all = JsonSerializer.Deserialize<List<Waypoint>>(File.ReadAllText(FilePath), JsonOptions);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Could not read {Path}", FilePath);
+            }
+
+            return _all ??= new List<Waypoint>();
+        }
+    }
+
+    private static void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(All, JsonOptions));
+        }
+        catch (Exception ex)
+        {
+            logger.Error(ex, "Could not write {Path}", FilePath);
+        }
+    }
+
+    /// <summary>
+    /// Adds a waypoint unless one of the same kind already exists within <paramref name="minGap"/>
+    /// tiles on that facet. Does not save - call SaveNow() after a batch. Used by [BotAutoWaypoints.
+    /// </summary>
+    internal static bool AddIfNew(string kind, Map map, Point3D p, string label, int minGap)
+    {
+        foreach (var wp in All)
+        {
+            if (wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map) &&
+                BotEconomy.Distance(wp.Location, p) <= minGap)
+            {
+                return false;
+            }
+        }
+
+        All.Add(new Waypoint { Kind = kind, Map = map.Name, X = p.X, Y = p.Y, Z = p.Z, Label = label });
+        return true;
+    }
+
+    internal static void SaveNow() => Save();
+
+    // ---- Lookup -------------------------------------------------------------------
+
+    /// <summary>
+    /// Picks a waypoint of this kind on this map, near <paramref name="near"/>. It chooses
+    /// randomly among the 3 closest so 20 miners don't all stand on the same tile.
+    /// Returns false if the shard has no waypoint of that kind within range.
+    /// </summary>
+    public static bool TryFind(string kind, Map map, Point3D near, out Point3D point)
+    {
+        var candidates = new List<(int Dist, Waypoint Wp)>();
+
+        foreach (var wp in All)
+        {
+            if (!wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map))
+            {
+                continue;
+            }
+
+            var dist = BotEconomy.Distance(near, wp.Location);
+
+            if (dist <= BotConfig.MaxWorkDistance)
+            {
+                // Busy spots count as farther away, so bots spread over several.
+                candidates.Add((dist + BotEconomy.CrowdAt(map, wp.Location) * BotEconomy.CrowdPenaltyTiles, wp));
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            point = default;
+            return false;
+        }
+
+        candidates.Sort((a, b) => a.Dist.CompareTo(b.Dist));
+
+        // Kinds listed in BotConfig.PickFromAllWaypoints (Mine by default) choose from every
+        // waypoint in range; other kinds (forges, hangouts...) stick to the 3 nearest so bots
+        // don't cross the map just to stand at a bank.
+        var pickFromAll = Array.Exists(BotConfig.PickFromAllWaypoints, k => k.Equals(kind, StringComparison.OrdinalIgnoreCase));
+
+        if (pickFromAll)
+        {
+            // Leave out spots that are already busy, unless every one is.
+            var quiet = candidates.FindAll(c => BotEconomy.CrowdAt(map, c.Wp.Location) < BotEconomy.CrowdedAt);
+            if (quiet.Count > 0)
+            {
+                candidates = quiet;
+            }
+        }
+
+        var pool = pickFromAll ? candidates.Count : Math.Min(3, candidates.Count);
+
+        var pick = candidates[Utility.Random(pool)].Wp;
+
+        // Spread bots out a little around the waypoint.
+        if (!BotPopulator.TryFindSpot(map, pick.X, pick.Y, pick.Z, 2, out point))
+        {
+            point = pick.Location;
+        }
+
+        return true;
+    }
+
+    // ---- Commands -----------------------------------------------------------------
+
+    public static void Configure()
+    {
+        CommandSystem.Register("BotAddWaypoint", AccessLevel.GameMaster, BotAddWaypoint_OnCommand);
+        CommandSystem.Register("BotListWaypoints", AccessLevel.GameMaster, BotListWaypoints_OnCommand);
+        CommandSystem.Register("BotRemoveWaypoint", AccessLevel.GameMaster, BotRemoveWaypoint_OnCommand);
+        CommandSystem.Register("BotClearWaypoints", AccessLevel.GameMaster, BotClearWaypoints_OnCommand);
+        CommandSystem.Register("BotCheckWaypoints", AccessLevel.GameMaster, BotCheckWaypoints_OnCommand);
+    }
+
+    [Usage("BotCheckWaypoints [fix]")]
+    [Description("Tests every waypoint on each facet it applies to (somewhere to stand; rock in reach for mines). 'fix' removes or narrows the bad ones.")]
+    private static void BotCheckWaypoints_OnCommand(CommandEventArgs e)
+    {
+        var from = e.Mobile;
+        var fix = e.Length > 0 && e.GetString(0).Equals("fix", StringComparison.OrdinalIgnoreCase);
+
+        var facets = new List<Map>();
+        foreach (var name in BotConfig.Facets)
+        {
+            try
+            {
+                facets.Add(Map.Parse(name));
+            }
+            catch
+            {
+                // Unknown facet names are reported by [BotAutoWaypoints; skip here.
+            }
+        }
+
+        var ore = Mining.System.OreAndStone;
+        var toRemove = new List<Waypoint>();
+        int bad = 0, narrowed = 0;
+
+        for (var i = 0; i < All.Count; i++)
+        {
+            var w = All[i];
+            var good = new List<Map>();
+            var failed = new List<string>();
+
+            foreach (var map in facets)
+            {
+                if (!w.AppliesTo(map))
+                {
+                    continue;
+                }
+
+                if (Usable(w, map, ore))
+                {
+                    good.Add(map);
+                }
+                else
+                {
+                    failed.Add(map.Name);
+                }
+            }
+
+            if (failed.Count == 0)
+            {
+                continue;
+            }
+
+            bad++;
+            var verdict = good.Count == 0 ? "remove" : $"keep on {good[0].Name} only";
+            from.SendMessage(33, $"{i}: {w.Kind} '{w.Label}' ({w.X},{w.Y},{w.Z}) [{w.Map}] unusable on {string.Join(", ", failed)} -> {verdict}");
+
+            if (!fix)
+            {
+                continue;
+            }
+
+            if (good.Count == 0)
+            {
+                toRemove.Add(w);
+            }
+            else if (good.Count == 1)
+            {
+                w.Map = good[0].Name;
+                narrowed++;
+            }
+        }
+
+        if (bad == 0)
+        {
+            from.SendMessage(66, $"All {All.Count} waypoints are usable.");
+            return;
+        }
+
+        if (!fix)
+        {
+            from.SendMessage($"{bad} of {All.Count} waypoints have a problem. Run [BotCheckWaypoints fix to remove/narrow them.");
+            return;
+        }
+
+        foreach (var w in toRemove)
+        {
+            All.Remove(w);
+        }
+
+        Save();
+        from.SendMessage(66, $"Removed {toRemove.Count} waypoints and limited {narrowed} to the facet where they work. {All.Count} left.");
+    }
+
+    /// <summary>A waypoint works on a facet if a bot can stand at it (within 2 tiles) and, for mines, rock is in reach.</summary>
+    private static bool Usable(Waypoint w, Map map, HarvestDefinition ore)
+    {
+        if (!BotPopulator.TryFindNearestSpot(map, w.Location, 2, out _))
+        {
+            return false;
+        }
+
+        return !w.Kind.Equals("Mine", StringComparison.OrdinalIgnoreCase) ||
+               BotAutoWaypoints.CountMineable(map, ore, w.X, w.Y, 2) > 0;
+    }
+
+    [Usage("BotClearWaypoints <Mine|Forge|Tree|Dungeon|Hangout|BuildSite>")]
+    [Description("Removes every waypoint of one kind, e.g. to redo auto-generated mines.")]
+    private static void BotClearWaypoints_OnCommand(CommandEventArgs e)
+    {
+        if (e.Length < 1)
+        {
+            e.Mobile.SendMessage("Usage: [BotClearWaypoints <Mine|Forge|Tree|Dungeon|Hangout|BuildSite>");
+            return;
+        }
+
+        var kind = e.GetString(0);
+        var removed = All.RemoveAll(w => w.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase));
+
+        Save();
+        e.Mobile.SendMessage($"Removed {removed} {kind} waypoint(s). {All.Count} left.");
+    }
+
+    [Usage("BotAddWaypoint <Mine|Forge|Tree|Dungeon|Hangout|BuildSite> [label] [this]")]
+    [Description("Adds your current location as a bot waypoint. Add 'this' to limit it to your current facet.")]
+    private static void BotAddWaypoint_OnCommand(CommandEventArgs e)
+    {
+        var gm = e.Mobile;
+
+        if (e.Length < 1)
+        {
+            gm.SendMessage("Usage: [BotAddWaypoint <Mine|Forge|Tree|Dungeon|Hangout> [label] [this]");
+            return;
+        }
+
+        string kind = null;
+
+        foreach (var k in Kinds)
+        {
+            if (k.Equals(e.GetString(0), StringComparison.OrdinalIgnoreCase))
+            {
+                kind = k;
+                break;
+            }
+        }
+
+        if (kind == null)
+        {
+            gm.SendMessage($"Unknown kind. Use one of: {string.Join(", ", Kinds)}");
+            return;
+        }
+
+        var label = e.Length > 1 ? e.GetString(1) : "";
+        var thisFacetOnly = e.Length > 2 && e.GetString(2).Equals("this", StringComparison.OrdinalIgnoreCase);
+
+        All.Add(new Waypoint
+        {
+            Kind = kind,
+            Map = thisFacetOnly ? gm.Map.Name : "Both",
+            X = gm.X,
+            Y = gm.Y,
+            Z = gm.Z,
+            Label = label
+        });
+
+        Save();
+        gm.SendMessage($"Added {kind} waypoint '{label}' at {gm.Location} ({(thisFacetOnly ? gm.Map.Name : "Both")}). {All.Count} total.");
+    }
+
+    [Usage("BotListWaypoints")]
+    [Description("Lists all bot waypoints.")]
+    private static void BotListWaypoints_OnCommand(CommandEventArgs e)
+    {
+        if (All.Count == 0)
+        {
+            e.Mobile.SendMessage("No waypoints yet. Use [BotAddWaypoint.");
+            return;
+        }
+
+        for (var i = 0; i < All.Count; i++)
+        {
+            var w = All[i];
+            e.Mobile.SendMessage($"{i}: {w.Kind} '{w.Label}' ({w.X},{w.Y},{w.Z}) {w.Map}");
+        }
+    }
+
+    [Usage("BotRemoveWaypoint <number>")]
+    [Description("Removes a waypoint by its number from [BotListWaypoints.")]
+    private static void BotRemoveWaypoint_OnCommand(CommandEventArgs e)
+    {
+        var index = e.GetInt32(0);
+
+        if (e.Length < 1 || index < 0 || index >= All.Count)
+        {
+            e.Mobile.SendMessage("Usage: [BotRemoveWaypoint <number> (see [BotListWaypoints)");
+            return;
+        }
+
+        All.RemoveAt(index);
+        Save();
+        e.Mobile.SendMessage("Removed.");
+    }
+}

@@ -1,0 +1,566 @@
+// =====================================================================================
+//  PlayerBots / BotPopulator.cs
+//
+//  Bulk-creates bots so you never have to run [BotCreate by hand.
+//
+//  Three ways to use it:
+//    [BotPopulate 30            Create 30 bots spread across your spawn points
+//    [BotPopulate 10 here       Create 10 bots in a radius around where you stand
+//    BotConfig.AutoPopulateTarget = 40   Keep at least 40 bots alive; tops up at every
+//                                        server start (does nothing once the target is met)
+//
+//  SPAWN POINTS
+//  Stored in  Data/PlayerBots/spawnpoints.json  (created on first run with rough town
+//  defaults). Every candidate tile is checked with Map.CanSpawnMobile, so a slightly
+//  wrong coordinate just skips that attempt instead of dropping a bot in a wall.
+//  The easiest way to build your own list: stand somewhere you like and run
+//      [BotAddSpawn 10
+//  (10 = how many tiles around you bots may appear).
+//
+//  HOW TO CUSTOMISE
+//    - New job?  Add a JobTemplate to Jobs below (persona lines, skills, wants, gold).
+//    - Names?    Edit the name arrays.
+//    - Odds?     Change each template's Weight.
+// =====================================================================================
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using Server.Logging;
+using Server.Mobiles;
+
+namespace Server.PlayerBots;
+
+public class SpawnPoint
+{
+    /// <summary>"Both" = pick a random facet from BotConfig.Facets each time; or a facet name.</summary>
+    public string Map { get; set; } = "Both";
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Z { get; set; }
+    public int Radius { get; set; } = 10;
+    public string Label { get; set; } = "";
+}
+
+public sealed class JobTemplate
+{
+    public string Job;
+    public int Weight;                                   // Relative chance of being picked
+    public string[] Personas;                            // One is chosen per bot
+    public (SkillName Skill, double Value)[] Skills;     // Starting skills
+    public string[] Wants;                               // Item type-name fragments to shop for
+    public int MinGold, MaxGold;                         // Starting pack gold
+    public int MinChat, MaxChat;                         // Chattiness range (0-100)
+}
+
+public static class BotPopulator
+{
+    private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotPopulator));
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    private static string SpawnFile => Path.Combine(AppContext.BaseDirectory, "Data", "PlayerBots", "spawnpoints.json");
+
+    private static List<SpawnPoint> _spawnPoints;
+
+    // ---- Spawn points -------------------------------------------------------------
+
+    /// <summary>
+    /// Rough defaults, written to spawnpoints.json the first time. These are approximate
+    /// town centres. They are only starting suggestions - replace them with [BotAddSpawn.
+    /// </summary>
+    private static List<SpawnPoint> DefaultSpawnPoints() => new()
+    {
+        new SpawnPoint { Label = "Britain", X = 1434, Y = 1699, Z = 2, Radius = 14 },
+        new SpawnPoint { Label = "Trinsic", X = 1823, Y = 2821, Z = 0, Radius = 12 },
+        new SpawnPoint { Label = "Yew", X = 546, Y = 985, Z = 0, Radius = 12 },
+        new SpawnPoint { Label = "Skara Brae", X = 596, Y = 2138, Z = 0, Radius = 12 },
+        new SpawnPoint { Label = "Moonglow", X = 4442, Y = 1172, Z = 0, Radius = 12 },
+        new SpawnPoint { Label = "Vesper", X = 2899, Y = 676, Z = 0, Radius = 12 },
+        new SpawnPoint { Label = "Jhelom", X = 1417, Y = 3821, Z = 0, Radius = 12 },
+    };
+
+    public static List<SpawnPoint> SpawnPoints
+    {
+        get
+        {
+            if (_spawnPoints != null)
+            {
+                return _spawnPoints;
+            }
+
+            try
+            {
+                if (File.Exists(SpawnFile))
+                {
+                    _spawnPoints = JsonSerializer.Deserialize<List<SpawnPoint>>(File.ReadAllText(SpawnFile), JsonOptions);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Could not read {Path}", SpawnFile);
+            }
+
+            if (_spawnPoints == null || _spawnPoints.Count == 0)
+            {
+                _spawnPoints = DefaultSpawnPoints();
+                SaveSpawnPoints();
+            }
+
+            return _spawnPoints;
+        }
+    }
+
+    public static void SaveSpawnPoints()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SpawnFile)!);
+            File.WriteAllText(SpawnFile, JsonSerializer.Serialize(_spawnPoints, JsonOptions));
+        }
+        catch (Exception ex)
+        {
+            logger.Error(ex, "Could not write {Path}", SpawnFile);
+        }
+    }
+
+    public static void AddSpawnPoint(Mobile at, int radius, string label)
+    {
+        SpawnPoints.Add(new SpawnPoint
+        {
+            Map = at.Map?.Name ?? "Felucca",
+            X = at.X,
+            Y = at.Y,
+            Z = at.Z,
+            Radius = radius,
+            Label = label
+        });
+
+        SaveSpawnPoints();
+    }
+
+    /// <summary>
+    /// Finds a free standing spot near a point. Tries a number of random tiles and
+    /// returns false if none are valid (water, inside a building, bad coordinates).
+    /// </summary>
+    internal static bool TryFindSpot(Map map, int cx, int cy, int cz, int radius, out Point3D spot)
+    {
+        for (var i = 0; i < 30; i++)
+        {
+            var x = cx + Utility.RandomMinMax(-radius, radius);
+            var y = cy + Utility.RandomMinMax(-radius, radius);
+
+            // Search a band of heights around the point so floors of buildings count too.
+            if (map.CanSpawnMobile(x, y, cz - 15, cz + 15, false, false, out var z))
+            {
+                spot = new Point3D(x, y, z);
+                return true;
+            }
+        }
+
+        spot = default;
+        return false;
+    }
+
+    /// <summary>
+    /// The nearest standable tile to <paramref name="p"/>, searching outward ring by ring.
+    /// Checks around p's own height first (building floors, dungeon levels), then around
+    /// the ground height - so a point buried inside a mountain finds the surface.
+    /// </summary>
+    internal static bool TryFindNearestSpot(Map map, Point3D p, int radius, out Point3D spot)
+    {
+        for (var r = 0; r <= radius; r++)
+        {
+            for (var dx = -r; dx <= r; dx++)
+            {
+                for (var dy = -r; dy <= r; dy++)
+                {
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r)
+                    {
+                        continue; // Only the ring at distance r
+                    }
+
+                    var x = p.X + dx;
+                    var y = p.Y + dy;
+
+                    if (x < 0 || y < 0 || x >= map.Width || y >= map.Height)
+                    {
+                        continue;
+                    }
+
+                    int z;
+                    if (map.CanSpawnMobile(x, y, p.Z - 15, p.Z + 15, false, false, out z))
+                    {
+                        spot = new Point3D(x, y, z);
+                        return true;
+                    }
+
+                    var landZ = map.GetAverageZ(x, y);
+                    if (map.CanSpawnMobile(x, y, landZ - 20, landZ + 40, false, false, out z))
+                    {
+                        spot = new Point3D(x, y, z);
+                        return true;
+                    }
+                }
+            }
+        }
+
+        spot = default;
+        return false;
+    }
+
+    /// <summary>A standable spot at a random spawn point that applies to <paramref name="map"/>.</summary>
+    internal static bool TryPickSpawnSpot(Map map, out Point3D spot)
+    {
+        var points = new List<SpawnPoint>();
+        foreach (var sp in SpawnPoints)
+        {
+            var both = sp.Map.Equals("Both", StringComparison.OrdinalIgnoreCase) &&
+                       Array.Exists(BotConfig.Facets, f => f.Equals(map.Name, StringComparison.OrdinalIgnoreCase));
+
+            if (both || sp.Map.Equals(map.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                points.Add(sp);
+            }
+        }
+
+        // Random order, so rescued/re-homed bots spread over the towns.
+        for (var i = points.Count - 1; i > 0; i--)
+        {
+            var j = Utility.Random(i + 1);
+            (points[i], points[j]) = (points[j], points[i]);
+        }
+
+        foreach (var sp in points)
+        {
+            if (TryFindSpot(map, sp.X, sp.Y, sp.Z, sp.Radius, out spot))
+            {
+                return true;
+            }
+        }
+
+        spot = default;
+        return false;
+    }
+
+    private static Map ParseMap(string name)
+    {
+        try
+        {
+            return Map.Parse(name);
+        }
+        catch
+        {
+            return Map.Felucca;
+        }
+    }
+
+    // ---- Populate -----------------------------------------------------------------
+
+    /// <summary>
+    /// Create up to <paramref name="count"/> bots. If <paramref name="here"/> is given they
+    /// spawn around that mobile; otherwise they are spread over the spawn points.
+    /// Returns how many were actually created.
+    /// </summary>
+    public static int Populate(int count, Mobile here = null, int hereRadius = 12)
+    {
+        var created = 0;
+        var failures = 0;
+
+        // Only spawn points on facets bots live on (BotConfig.Facets); "Both" always qualifies.
+        var points = SpawnPoints.FindAll(sp =>
+            sp.Map.Equals("Both", StringComparison.OrdinalIgnoreCase) ||
+            Array.Exists(BotConfig.Facets, f => f.Equals(sp.Map, StringComparison.OrdinalIgnoreCase)));
+
+        if (here == null && points.Count == 0)
+        {
+            logger.Warning("PlayerBots: no spawn points on the facets in BotConfig.Facets ({Facets})", string.Join(", ", BotConfig.Facets));
+            return 0;
+        }
+
+        while (created < count && BotManager.BotCount < BotConfig.MaxBots && failures < count * 3 + 10)
+        {
+            Map map;
+            Point3D spot;
+            string where;
+
+            if (here != null)
+            {
+                map = here.Map;
+                where = "your location";
+
+                if (map == null || !TryFindSpot(map, here.X, here.Y, here.Z, hereRadius, out spot))
+                {
+                    failures++;
+                    continue;
+                }
+            }
+            else
+            {
+                var sp = points[Utility.Random(points.Count)];
+
+                // "Both" = any facet listed in BotConfig.Facets (CPU cost is per bot, not per facet).
+                var facet = sp.Map.Equals("Both", StringComparison.OrdinalIgnoreCase)
+                    ? BotConfig.Facets[Utility.Random(BotConfig.Facets.Length)]
+                    : sp.Map;
+
+                map = ParseMap(facet);
+                where = sp.Label;
+
+                if (!TryFindSpot(map, sp.X, sp.Y, sp.Z, sp.Radius, out spot))
+                {
+                    failures++;
+
+                    if (failures == 1 || failures % 10 == 0)
+                    {
+                        logger.Warning("PlayerBots: spawn point '{Label}' ({X},{Y}) has no valid tile; edit spawnpoints.json", sp.Label, sp.X, sp.Y);
+                    }
+
+                    continue;
+                }
+            }
+
+            var female = Utility.RandomBool();
+            var template = PickJob();
+
+            var profile = BotManager.SpawnBot(
+                MakeName(female),
+                template.Job,
+                map,
+                spot,
+                female,
+                template
+            );
+
+            if (profile != null)
+            {
+                created++;
+                logger.Debug("PlayerBots: spawned {Name} ({Job}) at {Where}", profile.Name, profile.Job, where);
+            }
+            else
+            {
+                failures++;
+            }
+        }
+
+        // Save once for the whole batch rather than once per bot.
+        BotManager.SaveProfiles();
+
+        return created;
+    }
+
+    /// <summary>Called at start-up: top the population up to BotConfig.AutoPopulateTarget.</summary>
+    public static void TopUp()
+    {
+        var target = Math.Min(BotConfig.AutoPopulateTarget, BotConfig.MaxBots);
+        var missing = target - BotManager.BotCount;
+
+        if (missing > 0)
+        {
+            var made = Populate(missing);
+            logger.Information("PlayerBots: auto-populated {Made}/{Missing} bots (target {Target})", made, missing, target);
+        }
+    }
+
+    // ---- Names --------------------------------------------------------------------
+
+    private static readonly string[] MaleNames =
+    {
+        "Aldric", "Brant", "Corin", "Dunstan", "Edmund", "Faolan", "Gareth", "Hadrian", "Ivor", "Jarek",
+        "Kellan", "Lothar", "Marcus", "Nolan", "Osric", "Percival", "Quinn", "Roderick", "Silas", "Tobias",
+        "Ulric", "Varian", "Wystan", "Xander", "Yorick", "Zane", "Alaric", "Bram", "Cedric", "Doran",
+        "Elias", "Finn", "Gideon", "Harlan", "Iain", "Joren", "Kieran", "Leif", "Magnus", "Neville"
+    };
+
+    private static readonly string[] FemaleNames =
+    {
+        "Adela", "Brenna", "Cora", "Daria", "Elara", "Freya", "Gwen", "Helena", "Isolde", "Jessa",
+        "Kira", "Lyra", "Mira", "Nessa", "Ophelia", "Petra", "Rhea", "Sable", "Thea", "Una",
+        "Vera", "Willow", "Ysolde", "Zara", "Annika", "Bryn", "Cassia", "Dara", "Eira", "Fiona",
+        "Greta", "Hilde", "Ingrid", "Jora", "Kaia", "Lena", "Maeve", "Nora", "Orla", "Rowan"
+    };
+
+    // Optional surnames/epithets. UO players often have plain names, so these are only
+    // added to some bots (see MakeName).
+    private static readonly string[] Surnames =
+    {
+        "Ironhand", "Blackwood", "Stormwind", "Greaves", "Thorne", "Ashford", "Hollow", "Marsh",
+        "Fletcher", "Cooper", "Wainwright", "Holt", "Draycott", "Merrow", "Kettle", "Rook"
+    };
+
+    private static string MakeName(bool female)
+    {
+        var first = female ? FemaleNames : MaleNames;
+
+        for (var i = 0; i < 25; i++)
+        {
+            var name = first[Utility.Random(first.Length)];
+
+            // ~40% get a surname, which also makes duplicates much less likely.
+            if (Utility.Random(100) < 40)
+            {
+                name += " " + Surnames[Utility.Random(Surnames.Length)];
+            }
+
+            if (!BotManager.NameInUse(name))
+            {
+                return name;
+            }
+        }
+
+        // Ran out of unused combinations: add a number so it is still unique.
+        return first[Utility.Random(first.Length)] + Utility.RandomMinMax(2, 99);
+    }
+
+    // ---- Jobs ---------------------------------------------------------------------
+
+    // Extra quirks mixed into every persona so two blacksmiths don't sound identical.
+    // This is cheap and makes a big difference to how varied the LLM's replies feel.
+    private static readonly string[] Quirks =
+    {
+        "Tends to complain about the weather.",
+        "Brags about a rare item they once found.",
+        "Is a little superstitious.",
+        "Misses the old days of the game.",
+        "Is always short of gold and says so.",
+        "Loves to gossip about other players.",
+        "Is blunt and a bit sarcastic.",
+        "Is very polite, almost formal.",
+        "Often loses their train of thought.",
+        "Asks people if they know where to find a bargain."
+    };
+
+    private static readonly JobTemplate[] Jobs =
+    {
+        new()
+        {
+            Job = "socialite", Weight = 30, MinChat = 55, MaxChat = 85, MinGold = 800, MaxGold = 4000,
+            Personas = new[]
+            {
+                "A chatty townsperson who spends the day hanging around the bank and the tavern, trading news.",
+                "A friendly newcomer who is still learning the world and asks others for advice.",
+                "A veteran who likes giving unasked-for tips about dungeons and monsters."
+            },
+            Skills = new[] { (SkillName.Musicianship, 50.0), (SkillName.Peacemaking, 40.0) },
+            Wants = new[] { "Robe", "Hat", "Cloak" }
+        },
+        new()
+        {
+            Job = "crafter", Weight = 20, MinChat = 30, MaxChat = 60, MinGold = 1500, MaxGold = 6000,
+            Personas = new[]
+            {
+                "A blacksmith who takes pride in their work and complains about the price of ingots.",
+                "A tailor who notices what everyone is wearing and has opinions about it.",
+                "A carpenter who dreams of building a big house."
+            },
+            Skills = new[] { (SkillName.Blacksmith, 75.0), (SkillName.Tailoring, 60.0), (SkillName.Carpentry, 55.0), (SkillName.Mining, 50.0) },
+            Wants = new[] { "Ingot", "Hammer", "Tongs", "Boards" }
+        },
+        new()
+        {
+            Job = "merchant", Weight = 15, MinChat = 35, MaxChat = 65, MinGold = 5000, MaxGold = 20000,
+            Personas = new[]
+            {
+                "A shrewd trader who is always hunting for a bargain to resell at a profit.",
+                "A collector who only buys rare and unusual items and haggles over everything."
+            },
+            Skills = new[] { (SkillName.ItemID, 60.0), (SkillName.ArmsLore, 55.0) },
+            Wants = new[] { "Sword", "Mace", "Armor", "Spellbook", "Ring", "Bracelet" }
+        },
+        new()
+        {
+            Job = "adventurer", Weight = 20, MinChat = 30, MaxChat = 60, MinGold = 1000, MaxGold = 8000,
+            Personas = new[]
+            {
+                "A battle-scarred fighter who talks about dungeons and dangerous monsters.",
+                "A confident mage who is a little arrogant about their spells.",
+                "A ranger who prefers the wilderness to towns and speaks plainly."
+            },
+            Skills = new[]
+            {
+                (SkillName.Swords, 70.0), (SkillName.Tactics, 70.0), (SkillName.Anatomy, 60.0),
+                (SkillName.Healing, 60.0), (SkillName.Parry, 50.0)
+            },
+            Wants = new[] { "Sword", "Armor", "Shield", "Potion" }
+        },
+        new()
+        {
+            Job = "miner", Weight = 10, MinChat = 15, MaxChat = 40, MinGold = 500, MaxGold = 3000,
+            Personas = new[]
+            {
+                "A quiet miner who speaks in short sentences and cares mostly about ore prices."
+            },
+            Skills = new[] { (SkillName.Mining, 75.0), (SkillName.Lumberjacking, 50.0) },
+            Wants = new[] { "Pickaxe", "Shovel", "Boots" }
+        },
+        new()
+        {
+            Job = "builder", Weight = 5, MinChat = 25, MaxChat = 55, MinGold = 50000, MaxGold = 120000, // Must cover BotConfig.HouseDeedCost
+            Personas = new[]
+            {
+                "A wealthy settler saving up for a house and often asking where there is good land."
+            },
+            Skills = new[] { (SkillName.Carpentry, 65.0) },
+            Wants = new[] { "Boards", "Hammer" }
+        }
+    };
+
+    private static JobTemplate PickJob()
+    {
+        var total = 0;
+
+        foreach (var j in Jobs)
+        {
+            total += j.Weight;
+        }
+
+        var roll = Utility.Random(total);
+
+        foreach (var j in Jobs)
+        {
+            if (roll < j.Weight)
+            {
+                return j;
+            }
+
+            roll -= j.Weight;
+        }
+
+        return Jobs[0];
+    }
+
+    /// <summary>Finds a template by job name, or null (used by [BotCreate for a custom job).</summary>
+    public static JobTemplate FindJob(string job)
+    {
+        foreach (var j in Jobs)
+        {
+            if (j.Job.Equals(job, StringComparison.OrdinalIgnoreCase))
+            {
+                return j;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Fills a profile and body from a template. Called by BotManager.SpawnBot.</summary>
+    public static void ApplyTemplate(JobTemplate t, BotProfile profile, PlayerMobile body)
+    {
+        profile.Persona = t.Personas[Utility.Random(t.Personas.Length)] + " " + Quirks[Utility.Random(Quirks.Length)];
+        profile.Chattiness = Utility.RandomMinMax(t.MinChat, t.MaxChat);
+        profile.WantList = new List<string>(t.Wants);
+
+        foreach (var (skill, value) in t.Skills)
+        {
+            // +/- 10 so no two bots of the same job are identical.
+            body.Skills[skill].Base = Math.Clamp(value + Utility.RandomMinMax(-10, 10), 30.0, 100.0);
+        }
+
+        var gold = Utility.RandomMinMax(t.MinGold, t.MaxGold);
+        profile.GoldReserve = gold / 4;
+
+        // Starting gold comes from the template, not the generic 2000 in CreateBody.
+        body.Backpack?.DropItem(new Items.Gold(gold));
+    }
+}

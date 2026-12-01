@@ -1,0 +1,62 @@
+// =====================================================================================
+//  PlayerBots / BotPlan.cs
+//
+//  A bot's day is a queue of STEPS. When the queue is empty, BotJobs.PlanNext() fills it
+//  with the next few steps for that bot's job; the brain then runs them one at a time.
+//
+//  There are four kinds of step:
+//    Walk  go to a place (real walking, or invisible "fast travel" for long trips)
+//    Work  stand still for a while, playing a sound/animation every few seconds, then
+//          run a "finished" action (e.g. add the ore that was mined)
+//    Do    run an action immediately (sell items, buy items, deposit gold, ...)
+//    Wait  stand around for a while (socialising)
+//
+//  The Description is shown to the LLM, so a bot can say "just hauling ore back to town".
+//
+//  TO ADD A NEW KIND OF WORK you do NOT touch this file: write a planner method in
+//  BotJobs.cs that enqueues steps, and add a case for the job name in PlanNext().
+// =====================================================================================
+
+using System;
+using Server.Mobiles;
+
+namespace Server.PlayerBots;
+
+public enum StepKind
+{
+    Walk,
+    Work,
+    Do,
+    Wait,
+}
+
+public sealed class BotStep
+{
+    public StepKind Kind;
+
+    /// <summary>Plain-English activity, e.g. "mining ore". Fed to the LLM prompt.</summary>
+    public string Description = "";
+
+    // Walk
+    public Map Map;
+    public Point3D Target;
+    public int Range = 1;
+
+    // Work / Wait
+    public int DurationMs;
+    public int TickMs = 2500;                // How often OnTick runs during Work
+    public Action<PlayerMobile> OnTick;      // Animation + sound
+    public Action<PlayerMobile> Action;      // Runs when a Work step finishes, or immediately for Do
+
+    public static BotStep WalkTo(string description, Map map, Point3D target, int range = 1) =>
+        new() { Kind = StepKind.Walk, Description = description, Map = map, Target = target, Range = range };
+
+    public static BotStep Work(string description, int durationMs, Action<PlayerMobile> onTick, Action<PlayerMobile> onFinish) =>
+        new() { Kind = StepKind.Work, Description = description, DurationMs = durationMs, OnTick = onTick, Action = onFinish };
+
+    public static BotStep Do(string description, Action<PlayerMobile> action) =>
+        new() { Kind = StepKind.Do, Description = description, Action = action };
+
+    public static BotStep Wait(string description, int durationMs) =>
+        new() { Kind = StepKind.Wait, Description = description, DurationMs = durationMs };
+}
