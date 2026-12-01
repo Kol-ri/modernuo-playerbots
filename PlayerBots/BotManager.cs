@@ -832,12 +832,25 @@ public static class BotManager
 
     // ---- Body creation ------------------------------------------------------------
 
-    /// <summary>Basic clothes. Also used after a bot is resurrected (death strips the clothes).</summary>
+    /// <summary>Basic clothes. Also used after a bot is resurrected (death strips the clothes).
+    /// A layer that is already worn (e.g. armor leggings that stay on through death) is left
+    /// as it is: AddItem does not check layers.</summary>
     public static void DressBot(PlayerMobile body)
     {
-        body.AddItem(new Shirt(Utility.RandomNeutralHue()));
-        body.AddItem(new LongPants(Utility.RandomNeutralHue()));
-        body.AddItem(new Shoes());
+        Wear(body, new Shirt(Utility.RandomNeutralHue()));
+        Wear(body, new LongPants(Utility.RandomNeutralHue()));
+        Wear(body, new Shoes());
+    }
+
+    private static void Wear(PlayerMobile body, Item item)
+    {
+        if (body.FindItemOnLayer(item.Layer) != null)
+        {
+            item.Delete();
+            return;
+        }
+
+        body.AddItem(item);
     }
 
     /// <summary>

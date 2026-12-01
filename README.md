@@ -193,7 +193,7 @@ do for any player.
 | crafter | 60–80 | 30–45 | 30–45 | Smithing and mining train Str |
 | merchant | 25–40 | 25–40 | 55–75 | Lore skills train Int |
 | adventurer | 70–90 | 50–70 | 25–40 | Warrior; Str 70+ wears the full `PlayerBots.Parties` companion kit |
-| mage | 35–50 | 25–40 | 70–90 | Caster; Str 35+ wears the companion kit's studded chest |
+| mage | 35–50 | 25–40 | 70–90 | Caster; as a companion it wears the leather kit (25 Str at most) |
 | miner | 70–90 | 30–45 | 20–35 | Mining and lumberjacking train Str |
 | builder | 50–70 | 35–50 | 35–50 | Carpentry trains Str, then Dex |
 
@@ -335,7 +335,7 @@ once per kind of creature and master, and every gain is logged.
 | `catchUpRange` / `catchUpDelaySeconds` | `30` / `4` | Master this far (or on another facet) this long: the bot recalls to them. |
 | `stuckSeconds` | `8` | No progress this long: moved beside the master. |
 | `reviveSeconds` | `45` | Ghost time before a dead companion revives (needs the bot death patch). |
-| `outfit` / `armor` | `true` / `true` | Give a weapon, shield and spellbook / studded leather on joining. |
+| `outfit` / `armor` | `true` / `true` | Give a weapon, shield and spellbook / armor on joining: a leather cap and studded leather for fighters; full leather (cap, gorget, sleeves, gloves, tunic, leggings) for pure mages, which allows full-rate meditation (studded halves it). A mage still in an older studded kit is switched to leather when it next joins. |
 | `freeSupplies` | `true` | Keep bandages, reagents and arrows topped up (blessed). |
 | `supplySeconds` | `30` | How often supplies are checked. |
 | `bandages` / `reagents` / `arrows` | `30` / `20` / `100` | Amounts kept. |

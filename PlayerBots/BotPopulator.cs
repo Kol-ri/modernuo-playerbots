@@ -516,7 +516,7 @@ public static class BotPopulator
                 (SkillName.Magery, 75.0), (SkillName.EvalInt, 70.0), (SkillName.Meditation, 65.0),
                 (SkillName.MagicResist, 50.0), (SkillName.Wrestling, 40.0)
             },
-            // Int-heavy caster. Str.Min covers the Parties companion kit's studded chest (35 Str).
+            // Int-heavy caster. Str.Min is above the Parties companion leather kit's needs (25 Str).
             Str = (35, 50), Dex = (25, 40), Int = (70, 90),
             Wants = new[]
             {
