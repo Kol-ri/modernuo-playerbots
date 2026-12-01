@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH` (see
+`CLAUDE.md`, "Publishing a shard"); each version here matches the annotated tag `vX.Y.Z` on
+`main`.
+
+## Unreleased
+
+- The module version is in the code (`PlayerBots/BotVersion.cs`), logged at start-up as
+  "PlayerBots X.Y.Z loaded" and shown in the `[BotList` header. This changelog and a
+  release procedure (`CLAUDE.md`) were added.
+
+## v1.2.0 (2026-12-01)
+
+- Mage job: a new job template (Magery, Evaluating Intelligence, Meditation, Resisting
+  Spells, Wrestling; Int-heavy stats). Mages hunt like adventurers but cast, use up
+  reagents and restock them at an NPC shop (`playerBots.mageReagentsWanted`). As party
+  companions they rate danger and learn like mages (Eval Int instead of Tactics; Eval Int
+  and Meditation gains).
+- Leather kit for mage companions: pure-mage companions wear full leather (cap, gorget,
+  sleeves, gloves, tunic, leggings) instead of studded, so they meditate at the full rate;
+  fighters keep studded. Mages still in an older studded kit switch on their next join.
+- Death robe removal after revive: the death robe ModernUO puts on a resurrected bot is
+  deleted once it is dressed again (core healer revive and companion revive), never
+  dropped; a death robe the bot already owned is kept.
+
+## v1.1.0 (2026-12-01)
+
+- PlayerBots.Parties add-on: players add bots to their party; fighters and mages join as
+  companions that follow, fight, heal and take orders. Ships
+  `patches/modernuo-party-invite.patch` for ModernUO's party "Add" checks. Settings under
+  `playerBots.parties.*`.
+- Job-based stats: each job rolls Str/Dex/Int within a range shaped by its skills; existing
+  bots are raised to their job's minimum at start-up (`playerBots.raiseStatsOnStartup`).
+- Bots survive death: with `patches/modernuo-bot-death.patch` a dying bot becomes a ghost
+  and is resurrected (at a healer, or by its party as a companion) instead of being deleted.
+  Ghosts do no job, trade, chat or take orders.
+- Companion growth and danger warnings: companions learn from tough kills
+  (`playerBots.parties.growthRate`), warn about dangerous foes and refuse hopeless ones
+  unless ordered twice (`danger`, `dangerWarn`, `dangerRefuse`).
+- Socialite is the rarest job for new bots.
+
+## v1.0.0 (2026-12-01)
+
+First release from the standalone repository.
+
+- Standalone core (`PlayerBots/`) with an add-on interface (`IBotAddon`, `BotAddons`).
+- Every setting is read from `modernuo.json` (`playerBots.*`) with generic defaults.
+- `playerBots.maxActive` caps running bots; `playerBots.disabledJobs` keeps jobs away from
+  new bots.
+- `[BotLlm on|off`, `[BotDeleteFacet [confirm]`, and `[GoBot` (with
+  `playerBots.devCommands`).
+- README, CLAUDE.md and the GPL-3.0 license.

@@ -181,6 +181,7 @@ public static class BotManager
         // so bots will not talk to each other unless you add that explicitly (see OnSpeech).
         EventSink.Speech += OnSpeech;
 
+        logger.Information("PlayerBots {Version} loaded", BotVersion.Version);
         logger.Information("PlayerBots: {Count} bots started", Brains.Count);
 
         if (BotConfig.RaiseStatsOnStartup)
@@ -649,7 +650,7 @@ public static class BotManager
     [Description("Lists all bots.")]
     private static void BotList_OnCommand(CommandEventArgs e)
     {
-        e.Mobile.SendMessage($"{Brains.Count} bots:");
+        e.Mobile.SendMessage($"PlayerBots {BotVersion.Version}: {Brains.Count} bots:");
 
         foreach (var brain in Brains.Values)
         {
