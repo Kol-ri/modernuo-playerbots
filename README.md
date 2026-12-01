@@ -10,6 +10,7 @@ resurrected, and chat with nearby players, optionally through a local LLM (Kobol
 | Folder | What it does | Depends on |
 |---|---|---|
 | `PlayerBots/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO |
+| `PlayerBots.Parties/` (add-on) | Players invite bots into their party; a bot with combat skill joins as a companion that follows, fights, heals and takes orders. | the core, plus a two-file ModernUO patch |
 | `PlayerBots.<Name>/` (add-ons) | Optional behaviour that plugs into the core. Each add-on lives in its own folder and is switched on or off with its own setting. | the core |
 
 The core never references an add-on. An add-on implements `IBotAddon`
@@ -55,6 +56,15 @@ cd Distribution && dotnet ModernUO.dll
 Keep the add-on folders next to `PlayerBots/`, apply any ModernUO patch the add-on's
 section below asks for, and rebuild. Each add-on has an `enabled` setting, so you can
 turn it off without removing its files.
+
+For core + `PlayerBots.Parties`, from the ModernUO root:
+
+```sh
+git apply Projects/UOContent/Custom/PlayerBots/patches/modernuo-party-invite.patch
+dotnet build Projects/Application/Application.csproj -c Release
+```
+
+The start-up log then shows `PlayerBots: add-on PlayerBots.Parties loaded`.
 
 ### First run
 
@@ -139,6 +149,87 @@ holds what you override.
 | `houseDeedCost` | `45000` | What a builder pays for a house deed. |
 | `reviveDelaySeconds` | `30` | Time spent as a ghost. |
 | `reviveGoldLossPercent` | `10` | Fee taken from pack gold on resurrection. |
+
+## PlayerBots.Parties (add-on)
+
+A player adds a bot to their party with the normal party "Add" (context menu or the party
+target cursor). After 1–3 seconds the bot answers on its own:
+
+- It **joins** if a weapon skill or Magery is at least `minCombatSkill`, the inviter is a
+  real player within `inviteRange`, the player has fewer than `maxPerPlayer` bot
+  companions, and the player is not a murderer.
+- Otherwise it **declines** with a line of speech (most crafters, miners and merchants
+  are not fighters).
+
+A companion stops its job and follows its master on its own faster timer: it fights what
+attacks the party (and, in the Aggressive stance, hostile monsters near the master), casts
+real spells with real reagents, bandages and cures the party, and catches up after a
+recall. It leaves when told to, when removed from the party, or when the master logs out.
+Parties are not saved, so companions end at a restart. A companion that dies is deleted,
+like any bot (see "Known issues"); the ghost-and-revive code (`reviveSeconds`) does not run
+until that is fixed.
+
+On joining, the bot banks its gold and loose items, and everything it is given (weapon,
+shield, armor, spellbook, supplies) is blessed and immovable, so a dead companion leaves
+nothing worth looting.
+
+### ModernUO patch
+
+Bot bodies do not carry the `Mobile.Player` flag, and ModernUO's party "Add" checks reject
+any mobile without it as a creature ("The creature ignores your offer."). The patch in
+`patches/modernuo-party-invite.patch` changes the two checks
+(`Engines/Party/AddPartyTarget.cs`, `Context Menus/AddToParty.cs`) to also admit mobiles
+for which `BotManager.AcceptsPartyInvites` is true. That is false unless an add-on that
+answers invites is loaded, so a core-only shard behaves exactly like stock ModernUO even
+with the patch applied. Without the patch the add-on loads but bots cannot be invited.
+
+### Orders
+
+From the master only. In party chat (`/` in the client) an unaddressed order goes to every
+companion (`/follow`); `/Bob stay` goes to one. Spoken aloud, an order must be addressed:
+`Bob follow`, `all attack`.
+
+| Order | Effect |
+|---|---|
+| `follow`, `follow me` | Follow the master (default). |
+| `stay`, `hold`, `wait`, `stop` | Hold the current spot; still fights within the leash. |
+| `come`, `come here`, `regroup` | Break off any fight and come back. |
+| `attack`, `kill`, `get` | The master gets a target cursor to pick the foe. |
+| `heal`, `heal me` | Heal or cure the master first. |
+| `aggressive`, `defensive`, `passive` | Fighting stance. |
+| `status`, `report` | Hits, mana, bandages, stance. |
+| `leave`, `dismiss`, `go home` | Leave the party and go back to work. |
+| `help`, `orders`, `commands` | List the orders. |
+
+Anything else said in party chat that names a companion goes to normal bot chat, so
+companions can be talked to as well as ordered about.
+
+### Settings (`playerBots.parties.*`)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | Off = the add-on does not register and bots cannot be invited. |
+| `maxPerPlayer` | `3` | Bot companions one player may have. |
+| `minCombatSkill` | `40` | A weapon skill or Magery needed to join. |
+| `inviteRange` | `12` | The inviter must be this close. |
+| `thinkMs` | `200` | Companion think interval. |
+| `followDistance` | `3` | Tiles behind the master when idle. |
+| `scanRange` | `12` | How far it looks for foes. |
+| `aggroRange` | `8` | Aggressive stance: hostiles this close to the master. |
+| `leash` | `14` | Drops a foe this far from the master or its stay spot. |
+| `orderLeash` | `24` | Leash for a foe it was told to attack. |
+| `rangedDistance` | `6` | Archers and mages fight from here. |
+| `spellRange` | `10` | |
+| `healSearchRange` | `12` | Out of combat, walks this far to bandage a friend. |
+| `healPercent` / `selfHealPercent` | `70` / `60` | Heal others / itself at or below this % of hits. |
+| `manaReservePercent` | `30` | Mana kept for healing; attack spells stop below it. |
+| `catchUpRange` / `catchUpDelaySeconds` | `30` / `4` | Master this far (or on another facet) this long: the bot recalls to them. |
+| `stuckSeconds` | `8` | No progress this long: moved beside the master. |
+| `reviveSeconds` | `45` | Ghost time before a dead companion revives (inactive until bot death is fixed; see "Known issues"). |
+| `outfit` / `armor` | `true` / `true` | Give a weapon, shield and spellbook / studded leather on joining. |
+| `freeSupplies` | `true` | Keep bandages, reagents and arrows topped up (blessed). |
+| `supplySeconds` | `30` | How often supplies are checked. |
+| `bandages` / `reagents` / `arrows` | `30` / `20` / `100` | Amounts kept. |
 
 ## GM commands
 
