@@ -86,8 +86,13 @@ public static class BotProfileStore
 
     private static string FilePath => Path.Combine(AppContext.BaseDirectory, "Data", "PlayerBots", "bots.json");
 
+    /// <summary>True if the last Load could not read bots.json (it then returned no profiles).</summary>
+    public static bool LoadFailed { get; private set; }
+
     public static List<BotProfile> Load()
     {
+        LoadFailed = false;
+
         try
         {
             if (!File.Exists(FilePath))
@@ -100,6 +105,7 @@ public static class BotProfileStore
         }
         catch (Exception ex)
         {
+            LoadFailed = true;
             logger.Error(ex, "Could not read {Path}", FilePath);
             return new List<BotProfile>();
         }
