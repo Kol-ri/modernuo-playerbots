@@ -76,6 +76,10 @@ public sealed class BotBrain
     /// <summary>Set once a planner has logged a configuration warning, so logs don't flood.</summary>
     public bool WarnedOnce;
 
+    /// <summary>Set while an add-on (e.g. a party companion) drives the bot instead of the job.
+    /// The add-on runs its own timer, death included; the job think loop stands aside.</summary>
+    public bool IsControlled { get; private set; }
+
     public Point3D Home => new(Profile.HomeX, Profile.HomeY, Profile.HomeZ);
 
     public bool ShopDue => Core.TickCount - _nextShopAt >= 0;
@@ -109,6 +113,35 @@ public sealed class BotBrain
     public void Stop()
     {
         _timer.Cancel(); // Always cancel timers when an owner goes away.
+
+        foreach (var addon in BotAddons.All)
+        {
+            addon.OnBrainStopped(this);
+        }
+
+        IsControlled = false;
+    }
+
+    /// <summary>An add-on takes over the bot. <paramref name="activity"/> feeds the LLM prompt.</summary>
+    public void TakeControl(string activity)
+    {
+        AbortPlan();
+        IsControlled = true;
+        Activity = activity;
+    }
+
+    /// <summary>Back to the job: the planner starts fresh on the next think.</summary>
+    public void ReleaseControl()
+    {
+        if (!IsControlled)
+        {
+            return;
+        }
+
+        IsControlled = false;
+        AbortPlan();
+        _giveUps = 0;
+        Activity = "standing around";
     }
 
     // ---- The think loop -----------------------------------------------------------
@@ -123,6 +156,11 @@ public sealed class BotBrain
             return;
         }
 
+        if (IsControlled)
+        {
+            return;
+        }
+
         if (!bot.Alive)
         {
             HandleDeath(bot);
@@ -130,6 +168,16 @@ public sealed class BotBrain
         }
 
         _deadSince = 0;
+
+        // Before the idle/pause checks: whatever an add-on reacts to (a party invite, say)
+        // comes from a player who is online and nearby.
+        foreach (var addon in BotAddons.All)
+        {
+            if (addon.OnThink(this, bot))
+            {
+                return;
+            }
+        }
 
         // Nobody online: freeze. Saves CPU and keeps the economy from running unwatched.
         if (BotConfig.PauseWhenEmpty && BotManager.PlayersOnline == 0)

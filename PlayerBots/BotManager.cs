@@ -55,10 +55,43 @@ public static class BotManager
         CommandSystem.Register("BotAddTownSpawns", AccessLevel.GameMaster, BotAddTownSpawns_OnCommand);
         CommandSystem.Register("BotResetFacet", AccessLevel.Administrator, BotResetFacet_OnCommand);
         CommandSystem.Register("BotUnstick", AccessLevel.GameMaster, BotUnstick_OnCommand);
+        CommandSystem.Register("BotLlm", AccessLevel.Administrator, BotLlm_OnCommand);
+        CommandSystem.Register("BotDeleteFacet", AccessLevel.Administrator, BotDeleteFacet_OnCommand);
+
+        if (BotConfig.DevCommands)
+        {
+            CommandSystem.Register("GoBot", AccessLevel.GameMaster, GoBot_OnCommand);
+        }
     }
 
     /// <summary>True if this mobile is one of the bots.</summary>
-    internal static bool IsBot(Mobile m) => m != null && Brains.ContainsKey(m.Serial.Value);
+    public static bool IsBot(Mobile m) => m != null && Brains.ContainsKey(m.Serial.Value);
+
+    /// <summary>The brain driving this mobile, or null if it isn't a bot.</summary>
+    public static BotBrain GetBrain(Mobile m) => m != null && Brains.TryGetValue(m.Serial.Value, out var brain) ? brain : null;
+
+    /// <summary>
+    /// True if <paramref name="m"/> is a bot and an installed add-on answers party invites for
+    /// bots. Bot bodies lack the Mobile.Player flag, so ModernUO's party "Add" checks must ask
+    /// this instead of rejecting them as creatures (see README, "Party invite patch").
+    /// </summary>
+    public static bool AcceptsPartyInvites(Mobile m)
+    {
+        if (!IsBot(m))
+        {
+            return false;
+        }
+
+        foreach (var addon in BotAddons.All)
+        {
+            if (addon.AcceptsPartyInvites)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>How many real players (clients with a character) are online. Bots freeze at 0.</summary>
     public static int PlayersOnline { get; private set; }
@@ -94,13 +127,14 @@ public static class BotManager
         var stagger = 0;
 
         var stale = 0;
+        var dormant = 0;
 
         // Iterate a copy: profiles whose body is gone are removed from the list.
         foreach (var profile in Profiles.ToArray())
         {
             // The body was saved by ModernUO. If a GM deleted it (e.g. [ClearFacet, [Delete),
             // drop the profile so it doesn't warn on every start-up.
-            if (World.FindMobile((Serial)profile.Serial) is not PlayerMobile)
+            if (World.FindMobile((Serial)profile.Serial) is not PlayerMobile body)
             {
                 logger.Information("Bot {Name}: body {Serial} no longer exists, removing its profile", profile.Name, profile.Serial);
                 Profiles.Remove(profile);
@@ -108,6 +142,16 @@ public static class BotManager
                 continue;
             }
 
+            // Over the cap: keep the bot (it still counts toward MaxBots) but leave it brainless
+            // and out of sight, so raising the cap brings it back exactly as it was.
+            if (BotConfig.MaxActiveBots > 0 && Brains.Count >= BotConfig.MaxActiveBots)
+            {
+                body.Hidden = true;
+                dormant++;
+                continue;
+            }
+
+            body.Hidden = false;
             StartBrain(profile, stagger);
             stagger = (stagger + 37) % BotConfig.ThinkIntervalMs; // Spread starts across the interval.
         }
@@ -122,6 +166,16 @@ public static class BotManager
         EventSink.Speech += OnSpeech;
 
         logger.Information("PlayerBots: {Count} bots started", Brains.Count);
+
+        foreach (var addon in BotAddons.All)
+        {
+            logger.Information("PlayerBots: add-on {Addon} loaded", addon.Name);
+        }
+
+        if (dormant > 0)
+        {
+            logger.Information("PlayerBots: {Dormant} bots left dormant (playerBots.maxActive = {Cap})", dormant, BotConfig.MaxActiveBots);
+        }
 
         // Optional: keep the population at BotConfig.AutoPopulateTarget (0 = off).
         if (BotConfig.AutoPopulateTarget > 0)
@@ -149,6 +203,15 @@ public static class BotManager
             return;
         }
 
+        // Add-ons see speech first: orders to party companions ("Bob follow") are not chat.
+        foreach (var addon in BotAddons.All)
+        {
+            if (addon.OnSpeech(speaker, e.Speech))
+            {
+                return;
+            }
+        }
+
         // IDEA: to let bots chat with EACH OTHER, call brain.OnHeard from DeliverReply for
         // other bots in range - but add a depth/cooldown cap or they will talk forever.
 
@@ -170,7 +233,7 @@ public static class BotManager
     // ---- Commands -----------------------------------------------------------------
 
     [Usage("BotCreate <name> [job]")]
-    [Description("Creates a player bot at your location. Jobs: socialite, crafter, miner, adventurer, merchant, builder")]
+    [Description("Creates a player bot at your location. Jobs: socialite, crafter, miner, adventurer, merchant, builder. Default: the first job not in playerBots.disabledJobs.")]
     private static void BotCreate_OnCommand(CommandEventArgs e)
     {
         var gm = e.Mobile;
@@ -188,7 +251,7 @@ public static class BotManager
         }
 
         var name = e.GetString(0);
-        var job = e.Length > 1 ? e.GetString(1) : "socialite";
+        var job = e.Length > 1 ? e.GetString(1) : BotPopulator.DefaultJob;
 
         // If the job matches a template (socialite, crafter, ...) it gets that template's
         // skills, wants and gold; otherwise it is a plain bot with the sample personas.
@@ -570,8 +633,101 @@ public static class BotManager
         foreach (var brain in Brains.Values)
         {
             var body = brain.Body;
-            e.Mobile.SendMessage($"  {brain.Profile.Name} ({brain.Profile.Job}) at {body?.Location} on {body?.Map}");
+            string extra = null;
+
+            foreach (var addon in BotAddons.All)
+            {
+                extra = addon.Describe(brain);
+
+                if (extra != null)
+                {
+                    break;
+                }
+            }
+
+            if (extra != null)
+            {
+                e.Mobile.SendMessage($"  {brain.Profile.Name} ({brain.Profile.Job}) at {body?.Location} on {body?.Map} - {extra}");
+            }
+            else
+            {
+                e.Mobile.SendMessage($"  {brain.Profile.Name} ({brain.Profile.Job}) at {body?.Location} on {body?.Map}");
+            }
         }
+    }
+
+    [Usage("BotLlm [on|off]")]
+    [Description("Shows or toggles bot LLM chat until the next restart.")]
+    private static void BotLlm_OnCommand(CommandEventArgs e)
+    {
+        if (e.Length >= 1)
+        {
+            switch (e.GetString(0).ToLowerInvariant())
+            {
+                case "on":
+                    {
+                        BotConfig.LlmEnabled = true;
+                        break;
+                    }
+                case "off":
+                    {
+                        BotConfig.LlmEnabled = false;
+                        break;
+                    }
+                default:
+                    {
+                        e.Mobile.SendMessage("Usage: [BotLlm [on|off]");
+                        return;
+                    }
+            }
+        }
+
+        e.Mobile.SendMessage($"Bot LLM chat is {(BotConfig.LlmEnabled ? "on" : "off")} (until restart; default from playerBots.llmEnabled).");
+    }
+
+    [Usage("GoBot")]
+    [Description("Teleports you to the nearest active bot (any facet if none is on yours).")]
+    private static void GoBot_OnCommand(CommandEventArgs e)
+    {
+        var from = e.Mobile;
+        Mobile best = null;
+        var bestDist = double.MaxValue;
+        var bestSameMap = false;
+
+        foreach (var brain in Brains.Values)
+        {
+            var body = brain.Body;
+
+            if (body == null || body.Deleted || body.Map == null || body.Map == Map.Internal)
+            {
+                continue;
+            }
+
+            var sameMap = body.Map == from.Map;
+
+            if (bestSameMap && !sameMap)
+            {
+                continue;
+            }
+
+            var dist = sameMap ? from.GetDistanceToSqrt(body) : double.MaxValue;
+
+            if (best == null || (sameMap && !bestSameMap) || dist < bestDist)
+            {
+                best = body;
+                bestDist = dist;
+                bestSameMap = sameMap;
+            }
+        }
+
+        if (best == null)
+        {
+            from.SendMessage("There are no active bots in the world.");
+            return;
+        }
+
+        from.MoveToWorld(best.Location, best.Map);
+        from.SendMessage($"Moved to {best.Name} at {best.Location} on {best.Map}.");
     }
 
     [Usage("BotDelete <name>")]
@@ -603,6 +759,55 @@ public static class BotManager
         }
 
         e.Mobile.SendMessage($"No bot named {name}.");
+    }
+
+    [Usage("BotDeleteFacet [confirm]")]
+    [Description("Deletes every bot (active and dormant) standing on your current facet. Waypoints and spawn points are kept. Without 'confirm' it only counts them.")]
+    private static void BotDeleteFacet_OnCommand(CommandEventArgs e)
+    {
+        var from = e.Mobile;
+        var map = from.Map;
+
+        if (map == null || map == Map.Internal)
+        {
+            from.SendMessage("You must be on a facet.");
+            return;
+        }
+
+        var confirm = e.Length > 0 && e.GetString(0).Equals("confirm", StringComparison.OrdinalIgnoreCase);
+
+        // Dormant bots (over playerBots.maxActive) have a profile and body but no brain, so
+        // walk the profiles rather than the brains.
+        var doomed = new List<(BotProfile Profile, Mobile Body)>();
+        foreach (var profile in Profiles)
+        {
+            if (World.FindMobile((Serial)profile.Serial) is { Deleted: false } body && body.Map == map)
+            {
+                doomed.Add((profile, body));
+            }
+        }
+
+        if (!confirm)
+        {
+            from.SendMessage($"{doomed.Count} bots are on {map}. Type [BotDeleteFacet confirm to delete them.");
+            return;
+        }
+
+        foreach (var (profile, body) in doomed)
+        {
+            if (Brains.Remove(profile.Serial, out var brain))
+            {
+                brain.Stop();
+            }
+
+            body.Delete();
+            Profiles.Remove(profile);
+        }
+
+        SaveProfiles();
+
+        logger.Information("{Staff} deleted {Count} bots on {Map}", from.Name, doomed.Count, map);
+        from.SendMessage($"Deleted {doomed.Count} bots on {map}. {Profiles.Count} bots remain.");
     }
 
     // ---- Body creation ------------------------------------------------------------

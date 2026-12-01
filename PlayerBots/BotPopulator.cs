@@ -354,6 +354,12 @@ public static class BotPopulator
     public static void TopUp()
     {
         var target = Math.Min(BotConfig.AutoPopulateTarget, BotConfig.MaxBots);
+
+        if (BotConfig.MaxActiveBots > 0)
+        {
+            target = Math.Min(target, BotConfig.MaxActiveBots);
+        }
+
         var missing = target - BotManager.BotCount;
 
         if (missing > 0)
@@ -506,19 +512,61 @@ public static class BotPopulator
         }
     };
 
+    /// <summary>True unless the job is listed in BotConfig.DisabledJobs. A disabled job is never
+    /// picked for a new bot; existing bots keep it, and every job still falls back to
+    /// socialite behaviour (BotJobs.PlanSocialite) when it has nothing to do.</summary>
+    public static bool IsJobEnabled(string job) =>
+        !Array.Exists(BotConfig.DisabledJobs, d => d.Equals(job, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The first enabled job, for [BotCreate without a job.</summary>
+    public static string DefaultJob
+    {
+        get
+        {
+            foreach (var j in Jobs)
+            {
+                if (IsJobEnabled(j.Job))
+                {
+                    return j.Job;
+                }
+            }
+
+            return Jobs[0].Job;
+        }
+    }
+
     private static JobTemplate PickJob()
     {
         var total = 0;
 
         foreach (var j in Jobs)
         {
-            total += j.Weight;
+            if (IsJobEnabled(j.Job))
+            {
+                total += j.Weight;
+            }
+        }
+
+        // Every job disabled: fall back to the full list rather than spawn nothing.
+        var all = total == 0;
+
+        if (all)
+        {
+            foreach (var j in Jobs)
+            {
+                total += j.Weight;
+            }
         }
 
         var roll = Utility.Random(total);
 
         foreach (var j in Jobs)
         {
+            if (!all && !IsJobEnabled(j.Job))
+            {
+                continue;
+            }
+
             if (roll < j.Weight)
             {
                 return j;

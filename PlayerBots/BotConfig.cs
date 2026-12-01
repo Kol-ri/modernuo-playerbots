@@ -1,125 +1,176 @@
 // =====================================================================================
 //  PlayerBots / BotConfig.cs
 //
-//  Every tunable in one place. Edit these, then rebuild with ./publish.sh from the repo
-//  root and restart (ModernUO does NOT compile scripts at start-up). Later you can move
-//  them into ModernUO's configuration system
-//  (see dev-docs/configuration.md) if you want to change them without rebuilding.
+//  Every tunable in one place. Each value is read once at start-up from the "settings"
+//  block of Distribution/Configuration/modernuo.json under the key shown in its comment
+//  (e.g. "playerBots.maxBots": "500"). A missing key uses the default here. Keys are only
+//  read, never written back, so modernuo.json holds just what a shard overrides.
+//  Change a value, then restart; no rebuild needed. The README lists every key.
 // =====================================================================================
+
+using System;
 
 namespace Server.PlayerBots;
 
 public static class BotConfig
 {
+    private const string Prefix = "playerBots.";
+
+    private static int Int(string key, int defaultValue) => ServerConfiguration.GetSetting(Prefix + key, defaultValue);
+
+    private static bool Bool(string key, bool defaultValue) => ServerConfiguration.GetSetting(Prefix + key, defaultValue);
+
+    private static double Double(string key, double defaultValue) => ServerConfiguration.GetSetting(Prefix + key, defaultValue);
+
+    private static string String(string key, string defaultValue) => ServerConfiguration.GetSetting(Prefix + key, defaultValue);
+
+    /// <summary>Comma-separated list, e.g. "Felucca,Trammel".</summary>
+    private static string[] List(string key, string defaultValue) =>
+        (String(key, defaultValue) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     // ---- Master switches ----------------------------------------------------------
-    public const bool Enabled = true;
+    /// <summary>playerBots.enabled: off = no bots start and no speech hook is installed.</summary>
+    public static readonly bool Enabled = Bool("enabled", true);
 
-    /// <summary>Hard cap on how many bots the manager will run at once.</summary>
-    public const int MaxBots = 1500;
+    /// <summary>playerBots.maxBots: hard cap on how many bots [BotCreate/[BotPopulate and
+    /// auto-populate will create.</summary>
+    public static readonly int MaxBots = Int("maxBots", 500);
 
-    /// <summary>If above 0, the server creates bots at start-up until this many exist
-    /// (never more than MaxBots). It only tops up, so restarts don't add more once the
-    /// target is met. 0 = off; use [BotPopulate instead. Not const, to avoid
-    /// unreachable-code warnings when it is 0.</summary>
-    public static readonly int AutoPopulateTarget = 900;
+    /// <summary>playerBots.autoPopulateTarget: if above 0, the server creates bots at start-up
+    /// until this many exist (never more than MaxBots). It only tops up, so restarts don't add
+    /// more once the target is met. 0 = off; use [BotPopulate instead.</summary>
+    public static readonly int AutoPopulateTarget = Int("autoPopulateTarget", 0);
+
+    /// <summary>playerBots.maxActive: if above 0, only this many bots get a brain at start-up;
+    /// the rest keep their body and profile but are hidden and idle until the cap is raised.
+    /// Useful for a test shard that shares a large population. 0 = no cap.</summary>
+    public static readonly int MaxActiveBots = Int("maxActive", 0);
+
+    /// <summary>playerBots.devCommands: registers test-only GM commands ([GoBot).</summary>
+    public static readonly bool DevCommands = Bool("devCommands", false);
 
     // ---- Brain tick ---------------------------------------------------------------
-    /// <summary>How often each bot thinks, in ms. Bots are staggered so they don't all
-    /// think on the same tick. Higher = cheaper, but jerkier movement.</summary>
-    public const int ThinkIntervalMs = 400;
+    /// <summary>playerBots.thinkIntervalMs: how often each bot thinks. Bots are staggered so
+    /// they don't all think on the same tick. Higher = cheaper, but jerkier movement.</summary>
+    public static readonly int ThinkIntervalMs = Int("thinkIntervalMs", 400);
 
-    /// <summary>If no real player is within this many tiles, a bot thinks this many times
-    /// less often. Saves a lot of CPU when the shard is quiet. 0 disables the saving.</summary>
-    public const int IdleThinkMultiplier = 10;
-    public const int PlayerNearbyRange = 40;
+    /// <summary>playerBots.idleThinkMultiplier: if no real player is within PlayerNearbyRange
+    /// tiles, a bot thinks this many times less often. 0 disables the saving.</summary>
+    public static readonly int IdleThinkMultiplier = Int("idleThinkMultiplier", 10);
+
+    /// <summary>playerBots.playerNearbyRange (tiles).</summary>
+    public static readonly int PlayerNearbyRange = Int("playerNearbyRange", 40);
 
     // ---- LLM (KoboldCpp, OpenAI-compatible endpoint) ------------------------------
-    public const bool LlmEnabled = true;
+    /// <summary>playerBots.llmEnabled: off makes bots fall back to canned lines. [BotLlm on|off
+    /// flips it until the next restart.</summary>
+    public static bool LlmEnabled = Bool("llmEnabled", true);
 
-    /// <summary>KoboldCpp serves an OpenAI-compatible API under /v1. Change host/port to
-    /// wherever it runs (Docker on Unraid -> use the server's LAN IP or container name).</summary>
-    public const string LlmBaseUrl = "http://127.0.0.1:5001/v1";
+    /// <summary>playerBots.llmBaseUrl: KoboldCpp serves an OpenAI-compatible API under /v1.
+    /// Point this at wherever it runs (from Docker, use the host's LAN IP or the container
+    /// name, not 127.0.0.1).</summary>
+    public static readonly string LlmBaseUrl = String("llmBaseUrl", "http://127.0.0.1:5001/v1");
 
-    /// <summary>KoboldCpp ignores this (it serves whatever model is loaded) but the field
-    /// is required by the OpenAI format.</summary>
-    public const string LlmModel = "koboldcpp";
+    /// <summary>playerBots.llmModel: KoboldCpp ignores this (it serves whatever model is
+    /// loaded) but the OpenAI request format requires the field.</summary>
+    public static readonly string LlmModel = String("llmModel", "koboldcpp");
 
-    public const int LlmMaxTokens = 60;      // Short replies feel like UO chat.
-    public const double LlmTemperature = 0.8;
-    public const int LlmTimeoutSeconds = 30;
+    /// <summary>playerBots.llmMaxTokens: short replies feel like UO chat.</summary>
+    public static readonly int LlmMaxTokens = Int("llmMaxTokens", 60);
 
-    /// <summary>Max concurrent LLM requests across ALL bots. KoboldCpp handles one
-    /// generation at a time, so keep this low or replies will queue up.</summary>
-    public const int LlmMaxConcurrent = 2;
+    /// <summary>playerBots.llmTemperature.</summary>
+    public static readonly double LlmTemperature = Double("llmTemperature", 0.8);
+
+    /// <summary>playerBots.llmTimeoutSeconds.</summary>
+    public static readonly int LlmTimeoutSeconds = Int("llmTimeoutSeconds", 30);
+
+    /// <summary>playerBots.llmMaxConcurrent: requests in flight across ALL bots. KoboldCpp
+    /// generates one reply at a time, so keep this low; extra requests are dropped, not queued.</summary>
+    public static readonly int LlmMaxConcurrent = Int("llmMaxConcurrent", 2);
 
     // ---- Chat behaviour -----------------------------------------------------------
-    /// <summary>Bots only "hear" speech within this many tiles (matches normal UO range).</summary>
-    public const int HearingRange = 12;
+    /// <summary>playerBots.hearingRange: bots only "hear" speech within this many tiles.</summary>
+    public static readonly int HearingRange = Int("hearingRange", 12);
 
-    /// <summary>Minimum seconds between replies from the same bot.</summary>
-    public const int ReplyCooldownSeconds = 6;
+    /// <summary>playerBots.replyCooldownSeconds: minimum time between replies from one bot.</summary>
+    public static readonly int ReplyCooldownSeconds = Int("replyCooldownSeconds", 6);
 
-    /// <summary>Fake "typing" delay: ms per character of the reply, so answers aren't instant.</summary>
-    public const int TypingMsPerChar = 60;
+    /// <summary>playerBots.typingMsPerChar: fake "typing" delay per character of a reply.</summary>
+    public static readonly int TypingMsPerChar = Int("typingMsPerChar", 60);
 
-    public const int MaxMemoryNotes = 12;
+    /// <summary>playerBots.maxMemoryNotes: how many remembered events a bot keeps.</summary>
+    public static readonly int MaxMemoryNotes = Int("maxMemoryNotes", 12);
 
     // ---- Economy ------------------------------------------------------------------
-    /// <summary>How close a bot must be to a player vendor to buy from it.</summary>
-    public const int ShopRange = 2;
+    /// <summary>playerBots.shopRange: how close a bot must be to a player vendor to buy.</summary>
+    public static readonly int ShopRange = Int("shopRange", 2);
 
     // ---- Facets -------------------------------------------------------------------
-    /// <summary>Which facets bots live on. Bot CPU cost depends on the NUMBER of bots, not on
-    /// how many facets they are spread over, so using both is effectively free. Spawn
-    /// points and waypoints marked "Both" are used on every facet listed here (towns, mines
-    /// and forges sit at the same coordinates on Felucca and Trammel). Remove "Trammel" to
-    /// keep bots on Felucca only.</summary>
-    ///    public static readonly string[] Facets = { "Felucca", "Trammel" };
-    public static readonly string[] Facets = { "Trammel" };
+    /// <summary>playerBots.facets: which facets bots live on. Spawn points and waypoints marked
+    /// "Both" are used on every facet listed (towns, mines and forges share coordinates on
+    /// Felucca and Trammel). Bot CPU cost depends on the number of bots, not facets.</summary>
+    public static readonly string[] Facets = List("facets", "Felucca,Trammel");
+
     // ---- Jobs: general ------------------------------------------------------------
-    /// <summary>Bots freeze while no real player is online (saves CPU, and stops the economy
-    /// drifting while nobody is watching). They resume when someone logs in.</summary>
-    public const bool PauseWhenEmpty = true;
+    /// <summary>playerBots.disabledJobs: jobs never given to new bots, e.g. "socialite".
+    /// Existing bots keep their job.</summary>
+    public static readonly string[] DisabledJobs = List("disabledJobs", "");
 
-    /// <summary>Trips longer than this many tiles are "fast travel" if nobody can see the bot
-    /// leave or arrive: the bot waits roughly the walking time, then appears at the goal.
-    /// If a player is watching, the bot really walks. This is what lets bots commute to far
-    /// mines and dungeons without long (and unreliable) pathfinding.</summary>
-    public const int FarTravelTiles = 40;
-    public const int FarTravelMsPerTile = 350;
+    /// <summary>playerBots.pauseWhenEmpty: bots freeze while no real player is online (saves
+    /// CPU, stops the economy drifting unwatched) and resume when someone logs in.</summary>
+    public static readonly bool PauseWhenEmpty = Bool("pauseWhenEmpty", true);
 
-    /// <summary>Give up a walk step (and re-plan) after this long.</summary>
-    public const int WalkTimeoutSeconds = 150;
+    /// <summary>playerBots.farTravelTiles / farTravelMsPerTile: trips longer than this are
+    /// "fast travel" if nobody can see the bot leave or arrive: it waits roughly the walking
+    /// time, then appears at the goal. If a player is watching, the bot really walks.</summary>
+    public static readonly int FarTravelTiles = Int("farTravelTiles", 40);
+    public static readonly int FarTravelMsPerTile = Int("farTravelMsPerTile", 350);
 
-    /// <summary>How far from a bot's home to look for NPC vendors, bankers and player shops.</summary>
-    public const int VendorSearchRange = 80;
+    /// <summary>playerBots.walkTimeoutSeconds: give up a walk step (and re-plan) after this.</summary>
+    public static readonly int WalkTimeoutSeconds = Int("walkTimeoutSeconds", 150);
 
-    /// <summary>How far from home a waypoint (mine, forge, dungeon...) may be and still be used.</summary>
-    public const int MaxWorkDistance = 800;
+    /// <summary>playerBots.vendorSearchRange: how far from home to look for NPC vendors,
+    /// bankers and player shops.</summary>
+    public static readonly int VendorSearchRange = Int("vendorSearchRange", 80);
 
-    /// <summary>Waypoint kinds where a bot picks at random from EVERY waypoint within
-    /// MaxWorkDistance, instead of the 3 nearest to its home. Add "Dungeon" here too if you
-    /// want adventurers to roam to every dungeon.</summary>
-    public static readonly string[] PickFromAllWaypoints = { "Mine" };
+    /// <summary>playerBots.maxWorkDistance: how far from home a waypoint (mine, forge,
+    /// dungeon...) may be and still be used.</summary>
+    public static readonly int MaxWorkDistance = Int("maxWorkDistance", 800);
+
+    /// <summary>playerBots.pickFromAllWaypoints: waypoint kinds where a bot picks at random from
+    /// every waypoint within MaxWorkDistance instead of the 3 nearest to its home.</summary>
+    public static readonly string[] PickFromAllWaypoints = List("pickFromAllWaypoints", "Mine");
 
     // ---- Jobs: economy knobs ------------------------------------------------------
-    /// <summary>Scales ALL gold bots receive from NPC sales and adventurer loot. 100 = normal,
-    /// 50 = half. This is your main lever for stopping bots from inflating your economy.</summary>
-    public const int GoldPayoutPercent = 100;
+    /// <summary>playerBots.goldPayoutPercent: scales ALL gold bots receive from NPC sales and
+    /// adventurer loot. 100 = normal. The main lever against bots inflating the economy.</summary>
+    public static readonly int GoldPayoutPercent = Int("goldPayoutPercent", 100);
 
-    public const int WorkCycleSeconds = 12;      // One mining swing / craft / hunt "round"
-    public const int MinerCyclesPerTrip = 12;
-    public const int CrafterCyclesPerTrip = 8;
-    public const int AdventurerCyclesPerTrip = 12;
-    public const int AdventurerGoldMin = 10;     // Gold per hunting round (before GoldPayoutPercent)
-    public const int AdventurerGoldMax = 60;
+    /// <summary>playerBots.workCycleSeconds: one mining swing / craft / hunt "round".</summary>
+    public static readonly int WorkCycleSeconds = Int("workCycleSeconds", 12);
+    public static readonly int MinerCyclesPerTrip = Int("minerCyclesPerTrip", 12);
+    public static readonly int CrafterCyclesPerTrip = Int("crafterCyclesPerTrip", 8);
+    public static readonly int AdventurerCyclesPerTrip = Int("adventurerCyclesPerTrip", 12);
 
-    public const int IngotsToSell = 30;          // Miner sells once it holds this many
-    public const int OreToSmelt = 24;
-    public const int CrafterIngotsWanted = 100;  // How many ingots a crafter buys at once
-    public const int HouseDeedCost = 45000;      // What a builder pays for a house deed
+    /// <summary>playerBots.adventurerGoldMin / adventurerGoldMax: gold per hunting round,
+    /// before GoldPayoutPercent.</summary>
+    public static readonly int AdventurerGoldMin = Int("adventurerGoldMin", 10);
+    public static readonly int AdventurerGoldMax = Int("adventurerGoldMax", 60);
+
+    /// <summary>playerBots.ingotsToSell: a miner sells once it holds this many.</summary>
+    public static readonly int IngotsToSell = Int("ingotsToSell", 30);
+    public static readonly int OreToSmelt = Int("oreToSmelt", 24);
+
+    /// <summary>playerBots.crafterIngotsWanted: how many ingots a crafter buys at once.</summary>
+    public static readonly int CrafterIngotsWanted = Int("crafterIngotsWanted", 100);
+
+    /// <summary>playerBots.houseDeedCost: what a builder pays for a house deed.</summary>
+    public static readonly int HouseDeedCost = Int("houseDeedCost", 45000);
 
     // ---- Death --------------------------------------------------------------------
-    public const int ReviveDelaySeconds = 30;    // Time spent as a ghost
-    public const int ReviveGoldLossPercent = 10; // Fee taken from pack gold when revived
+    /// <summary>playerBots.reviveDelaySeconds: time spent as a ghost.</summary>
+    public static readonly int ReviveDelaySeconds = Int("reviveDelaySeconds", 30);
+
+    /// <summary>playerBots.reviveGoldLossPercent: fee taken from pack gold when revived.</summary>
+    public static readonly int ReviveGoldLossPercent = Int("reviveGoldLossPercent", 10);
 }
