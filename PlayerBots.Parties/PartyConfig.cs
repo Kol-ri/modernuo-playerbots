@@ -99,4 +99,18 @@ public static class PartyConfig
     public static readonly int Bandages = Int("bandages", 30);
     public static readonly int Reagents = Int("reagents", 20);
     public static readonly int Arrows = Int("arrows", 100);
+
+    /// <summary>playerBots.parties.growthRate: scales what a companion learns from a kill it
+    /// helped with (skill points and the chance of +1 to a stat). 0 = no growth.</summary>
+    public static readonly double GrowthRate = Double("growthRate", 1.0);
+
+    /// <summary>playerBots.parties.danger: off = companions do not rate foes, warn, or refuse
+    /// hopeless fights.</summary>
+    public static readonly bool Danger = Bool("danger", true);
+
+    /// <summary>playerBots.parties.dangerWarn / dangerRefuse: a foe's threat divided by the
+    /// companion's power (see CompanionDanger). At or above dangerWarn it warns its master once;
+    /// at or above dangerRefuse it will not pick the foe itself and wants an order twice.</summary>
+    public static readonly double DangerWarn = Double("dangerWarn", 1.0);
+    public static readonly double DangerRefuse = Double("dangerRefuse", 3.0);
 }

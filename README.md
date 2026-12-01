@@ -259,6 +259,36 @@ companion (`/follow`); `/Bob stay` goes to one. Spoken aloud, an order must be a
 Anything else said in party chat that names a companion goes to normal bot chat, so
 companions can be talked to as well as ordered about.
 
+### Danger judgement
+
+A companion rates every creature it might fight as one number, the creature's threat
+divided by its own power:
+
+- threat = HitsMax / 10 + 2 × average melee damage + Fame / 250
+- power = HitsMax / 10 + (best weapon skill or Magery + Tactics) / 4
+
+For a typical adventurer an orc rates about 0.6, an ogre 1.0, a lich 2.1 and a dragon 3.4;
+a grandmaster warrior rates the dragon about 2.4. Players and bots always rate 0.
+
+| Rating | Behaviour |
+|---|---|
+| below `dangerWarn` | Fair fight: as before. |
+| `dangerWarn` or more | Dangerous: it fights, but warns its master once per creature ("That's a nasty one, watch my back!"). |
+| `dangerRefuse` or more | Hopeless: never picked as a target on its own, not even when it attacks the party. Ordered to attack it, the companion warns ("That dragon will kill us both. Say it again if you really mean it.") and engages only if the same order comes again within 20 seconds ("You're sure? Fine, it's your funeral."). |
+
+### Growth
+
+When a creature dies, every companion that damaged it in the last two minutes learns from
+the fight, scaled by the same rating: nothing below 0.25 (an orc teaches a strong warrior
+almost nothing), then 0.5 skill points × rating², at most 2.0 points per skill per kill,
+times `growthRate`. It raises the skills the companion used: its weapon skill and Tactics
+if it fought with a weapon, Magery if it cast, Healing if it bandaged. It also has a
+chance of 10% × rating (at most 50%, times `growthRate`) at +1 to that skill's primary
+stat. Skill and stat locks, 100 per skill, the 700 skill total, 100 per stat and the 225
+stat total all apply, and tamed, summoned and no-award creatures teach nothing. Kills
+rated `dangerWarn` or more go into the bot's memory ("Helped Kolri bring down a dragon."),
+once per kind of creature and master, and every gain is logged.
+
 ### Settings (`playerBots.parties.*`)
 
 | Key | Default | Meaning |
@@ -285,6 +315,10 @@ companions can be talked to as well as ordered about.
 | `freeSupplies` | `true` | Keep bandages, reagents and arrows topped up (blessed). |
 | `supplySeconds` | `30` | How often supplies are checked. |
 | `bandages` / `reagents` / `arrows` | `30` / `20` / `100` | Amounts kept. |
+| `growthRate` | `1.0` | Scales what a companion learns from kills (see "Growth"). 0 = off. |
+| `danger` | `true` | Off = no danger rating: no warnings, and hopeless foes are fought like any other. |
+| `dangerWarn` | `1.0` | Rating at which a companion warns its master (see "Danger judgement"). |
+| `dangerRefuse` | `3.0` | Rating at which a foe is hopeless: not auto-picked, and an order must be given twice. |
 
 ## GM commands
 
