@@ -67,6 +67,7 @@ public sealed class BotCompanion
 
     public Mobile Master { get; private set; }
     internal PlayerMobile Body => _brain.Body;
+    internal BotProfile Profile => _brain.Profile;
     public CompanionStance Stance { get; private set; } = CompanionStance.Aggressive;
 
     private bool _staying;
@@ -96,6 +97,16 @@ public sealed class BotCompanion
     private bool _far;
 
     private bool _replyViaParty;
+
+    // When it last cast a spell or applied a bandage, so a kill only trains what it used.
+    internal long LastCastAt { get; private set; }
+    internal long LastBandageAt { get; private set; }
+
+    // Danger judgement: foes already warned about, and a hopeless order waiting to be repeated.
+    private readonly HashSet<Serial> _warned = new();
+    private Serial _confirmTarget;
+    private long _confirmUntil;
+    private const int ConfirmWindowMs = 20000;
 
     // Items moved to the bank on joining; moved back to the pack when the bot leaves.
     private readonly List<Item> _stashed = new();
@@ -241,6 +252,11 @@ public sealed class BotCompanion
         c._nextOffensiveCastAt = Core.TickCount;
         c._nextBattleCryAt = Core.TickCount;
 
+        // "Long ago": an hour before joining, so nothing counts as used yet.
+        c.LastCastAt = Core.TickCount - 3_600_000;
+        c.LastBandageAt = c.LastCastAt;
+        c._confirmUntil = Core.TickCount;
+
         c.StashValuables(bot);
         Outfit(bot);
         c.TopUpSupplies(bot);
@@ -300,6 +316,7 @@ public sealed class BotCompanion
         Master = null;
         _orderedTarget = null;
         _spellTarget = null;
+        _warned.Clear();
         _path = null;
         _pathGoal = null;
 
@@ -481,16 +498,16 @@ public sealed class BotCompanion
     //  Choosing what to fight
     // =================================================================================
 
-    private Mobile ChooseTarget(PlayerMobile bot, Mobile master, Party party)
+    internal Mobile ChooseTarget(PlayerMobile bot, Mobile master, Party party)
     {
         var anchor = _staying ? _stayPoint : master.Location;
 
-        // 1. A direct order wins, with a longer leash.
+        // 1. A direct order wins, with a longer leash (a hopeless one was confirmed in OrderAttack).
         if (_orderedTarget != null)
         {
             if (IsValidFoe(bot, _orderedTarget, party, anchor, PartyConfig.OrderLeash))
             {
-                return _orderedTarget;
+                return WarnIfDangerous(bot, _orderedTarget);
             }
 
             _orderedTarget = null;
@@ -501,11 +518,13 @@ public sealed class BotCompanion
             return null;
         }
 
-        // 2. Keep fighting the current foe while it is still sensible.
+        // 2. Keep fighting the current foe while it is still sensible. A hopeless foe is never
+        // chosen without an order, even one that is attacking the party.
         if (bot.Combatant is { } current && IsValidFoe(bot, current, party, anchor, PartyConfig.Leash) &&
+            CompanionDanger.Rate(bot, current) != DangerLevel.Hopeless &&
             (IsThreat(bot, current, party) || Stance == CompanionStance.Aggressive && IsHostileMonster(bot, current)))
         {
-            return current;
+            return WarnIfDangerous(bot, current);
         }
 
         // 3. Anything attacking the party; else (Aggressive) the nearest hostile monster.
@@ -523,7 +542,8 @@ public sealed class BotCompanion
 
         foreach (var m in map.GetMobilesInRange<Mobile>(bot.Location, PartyConfig.ScanRange))
         {
-            if (!IsValidFoe(bot, m, party, anchor, PartyConfig.Leash) || !bot.InLOS(m))
+            if (!IsValidFoe(bot, m, party, anchor, PartyConfig.Leash) || !bot.InLOS(m) ||
+                CompanionDanger.Rate(bot, m) == DangerLevel.Hopeless)
             {
                 continue;
             }
@@ -546,7 +566,18 @@ public sealed class BotCompanion
             }
         }
 
-        return bestThreat ?? bestHostile;
+        return WarnIfDangerous(bot, bestThreat ?? bestHostile);
+    }
+
+    /// <summary>Warns the master once per creature that it is dangerous. Returns <paramref name="foe"/>.</summary>
+    private Mobile WarnIfDangerous(PlayerMobile bot, Mobile foe)
+    {
+        if (foe != null && CompanionDanger.Rate(bot, foe) != DangerLevel.Fair && _warned.Add(foe.Serial))
+        {
+            Reply(CompanionDanger.DangerousLine());
+        }
+
+        return foe;
     }
 
     /// <summary>Alive, reachable, not a friend, and attacking it would not make the bot a criminal.</summary>
@@ -724,6 +755,7 @@ public sealed class BotCompanion
         }
 
         _spellTarget = target;
+        LastCastAt = Core.TickCount;
         return true;
     }
 
@@ -789,6 +821,7 @@ public sealed class BotCompanion
                 if (BandageContext.BeginHeal(bot, patient) != null)
                 {
                     bandage.Consume();
+                    LastBandageAt = Core.TickCount;
                 }
 
                 return false; // Bandaging doesn't stop the bot fighting or moving.
@@ -1253,6 +1286,25 @@ public sealed class BotCompanion
         {
             Reply(target != null && IsFriend(bot, target, party) ? "I'm not attacking a friend!" : "I can't attack that.");
             return false;
+        }
+
+        // A hopeless fight needs the same order twice within the window.
+        if (CompanionDanger.Rate(bot, target) == DangerLevel.Hopeless)
+        {
+            if (_confirmTarget != target.Serial || Core.TickCount - _confirmUntil >= 0)
+            {
+                _confirmTarget = target.Serial;
+                _confirmUntil = Core.TickCount + ConfirmWindowMs;
+                Reply(CompanionDanger.RefuseLine(target));
+                return false;
+            }
+
+            _confirmTarget = Serial.Zero;
+            _warned.Add(target.Serial);
+            _orderedTarget = target;
+            _staying = false;
+            Reply(CompanionDanger.ConfirmedLine);
+            return true;
         }
 
         _orderedTarget = target;
