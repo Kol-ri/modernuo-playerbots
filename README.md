@@ -204,7 +204,8 @@ its clothes and everything in its pack (gold, ore, crafted goods); the backpack 
 blessed items, stay with the bot. While a ghost it does no job, trades nothing, does not
 chat (LLM or canned), refuses party invites and takes no party orders. After
 `reviveDelaySeconds` it is resurrected at the healer nearest its home (or at home if there
-is none), dressed again, with `reviveGoldLossPercent` of its pack gold taken (usually
+is none), dressed again (the death robe ModernUO gives on resurrection is removed, never
+dropped; a death robe it already owned is kept), with `reviveGoldLossPercent` of its pack gold taken (usually
 none: the gold is on the corpse). It does not go back for its corpse; its bank is untouched,
 so its job carries on.
 
