@@ -116,6 +116,11 @@ public static class BotConfig
     /// Existing bots keep their job.</summary>
     public static readonly string[] DisabledJobs = List("disabledJobs", "");
 
+    /// <summary>playerBots.raiseStatsOnStartup: at start-up, raise any bot's Str/Dex/Int that
+    /// is below its job's starting range up to it (bots made before jobs had stats start at
+    /// 0). Never lowers a stat or exceeds the stat cap.</summary>
+    public static readonly bool RaiseStatsOnStartup = Bool("raiseStatsOnStartup", true);
+
     /// <summary>playerBots.pauseWhenEmpty: bots freeze while no real player is online (saves
     /// CPU, stops the economy drifting unwatched) and resume when someone logs in.</summary>
     public static readonly bool PauseWhenEmpty = Bool("pauseWhenEmpty", true);

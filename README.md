@@ -115,6 +115,7 @@ holds what you override.
 | `devCommands` | `false` | Registers test-only GM commands (`[GoBot`). |
 | `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to each. |
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
+| `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see "Job stats") up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
 | `pauseWhenEmpty` | `true` | Bots freeze while no player is online. |
 | `thinkIntervalMs` | `400` | How often each bot thinks. |
 | `idleThinkMultiplier` | `10` | With no player within `playerNearbyRange`, think this many times less often. 0 = off. |
@@ -149,6 +150,23 @@ holds what you override.
 | `houseDeedCost` | `45000` | What a builder pays for a house deed. |
 | `reviveDelaySeconds` | `30` | Time spent as a ghost (inactive; see "Known issues"). |
 | `reviveGoldLossPercent` | `10` | Fee taken from pack gold on resurrection. |
+
+### Job stats
+
+A new bot rolls Str, Dex and Int within its job's range, shaped by its skills the way a
+real player's stats would be, then starts with full hits, stamina and mana. The ranges are
+part of the job templates (`PlayerBots/BotPopulator.cs`), like skills and gold. Every
+stat is at most 100, each job's maximums sum to 225 or less, and the body's stat cap is
+enforced on top. A bot made with `[BotCreate` and a job that has no template gets no stats.
+
+| Job | Str | Dex | Int | Why |
+|---|---|---|---|---|
+| socialite | 25–40 | 35–50 | 45–65 | Bard skills |
+| crafter | 60–80 | 30–45 | 30–45 | Smithing and mining train Str |
+| merchant | 25–40 | 25–40 | 55–75 | Lore skills train Int |
+| adventurer | 70–90 | 50–70 | 25–40 | Warrior; Str 70+ wears the full `PlayerBots.Parties` companion kit |
+| miner | 70–90 | 30–45 | 20–35 | Mining and lumberjacking train Str |
+| builder | 50–70 | 35–50 | 35–50 | Carpentry trains Str, then Dex |
 
 ## PlayerBots.Parties (add-on)
 
