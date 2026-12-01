@@ -350,7 +350,7 @@ once per kind of creature and master, and every gain is logged.
 
 | Command | Access | What it does |
 |---|---|---|
-| `[BotList` | GameMaster | Lists active bots: job, location, facet. |
+| `[BotList` | GameMaster | Shows the PlayerBots version and lists active bots: job, location, facet. |
 | `[GoBot` | GameMaster | Teleports you to the nearest active bot. Only with `devCommands`. |
 | `[BotCreate <name> [job]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. |
 | `[BotPopulate <count> [here [radius]]` | GameMaster | Creates many bots over the spawn points, or around you. |
@@ -370,7 +370,9 @@ once per kind of creature and master, and every gain is logged.
 ## Branches
 
 - `main`: stable. What production shards run.
-- `dev`: tested work, merged into `main` with `--ff-only` when a shard publishes.
+- `dev`: tested work. A release fast-forwards `main` to it and tags it `vX.Y.Z`; see
+  `CHANGELOG.md` for what each version contains. The running version is logged at start-up
+  ("PlayerBots X.Y.Z loaded") and shown by `[BotList`.
 - `feature/<name>`: one per new feature, branched from `dev` and merged back into `dev`
   once it has been tested on a dev shard.
 

@@ -27,8 +27,10 @@ the shard's `CLAUDE.md` (code audit rules, dev/live rules) for everything in it.
   push ever seems necessary, stop and ask the user first.
 - Work on a `feature/<name>` branch. Test it on the dev shard by checking that branch out
   in the shard's submodule, then merge it into `dev` (`--no-ff`) and delete the branch.
-- `main` only moves when the shard publishes: `git checkout main && git merge --ff-only dev`,
-  so `main` always names a commit a shard has already pointed at.
+  Every merged feature branch adds a line under `## Unreleased` in `CHANGELOG.md` as part
+  of its merge.
+- `main` only moves when a shard publishes, and only by `git push origin origin/dev:main`
+  (a fast-forward; see "Publishing a shard"), so `main` always names a released commit.
 
 ## Committing from a shard
 
@@ -44,7 +46,49 @@ checkouts (the live shard) cannot fetch it.
 
 ## Publishing a shard
 
-When a shard publishes (only when its user says "publish"; see the shard's `CLAUDE.md`):
-merge module `dev` into `main` with `--ff-only` and push, then publish the shard. The live
-checkout must run `git submodule sync && git submodule update --init --recursive` after
-its `git pull`: a pull alone leaves the module at its old commit.
+Only when the shard's user says "publish" (see the shard's `CLAUDE.md`).
+
+### Versions
+
+Versions are `vMAJOR.MINOR.PATCH`:
+
+- **PATCH**: fixes only.
+- **MINOR**: new features, settings or commands; existing shards keep working unchanged.
+- **MAJOR**: existing shards must change their config, or something was removed or renamed.
+
+The version lives in `PlayerBots/BotVersion.cs` (`BotVersion.Version`), in the newest
+version heading of `CHANGELOG.md`, and in the annotated tag `vX.Y.Z` on `main`. The server
+logs `PlayerBots X.Y.Z loaded` at start-up and `[BotList` shows it.
+
+### Release steps
+
+1. **Propose the version.** From the `## Unreleased` entries, propose the next version
+   number with the reason (fixes only / new features / breaking), and **wait for the user
+   to confirm it** before going on.
+2. **Release commit on `dev`.** Set `BotVersion.Version`, rename `## Unreleased` to
+   `## vX.Y.Z (YYYY-MM-DD)`, add a fresh empty `## Unreleased` above it, commit as
+   `Release vX.Y.Z`, and push `dev`. Update and commit the shard's submodule pointer as
+   usual (module first, shard second).
+3. **Check on the dev shard.** Rebuild and restart it (`restart-dev.sh`) and check its log
+   shows `PlayerBots X.Y.Z loaded`.
+4. **Move `main`.** Module: `git push origin origin/dev:main`. Shard: the same,
+   `git push origin origin/dev:main`. Never check out `main` in the dev shard. Both pushes
+   are fast-forwards; if one is rejected, stop and ask: never force it.
+5. **Live.** Claude cannot see or control the live server: it runs in a separate container
+   named `ModernUO`, built from the `/work/modernuo` checkout.
+   1. Ask the user to `[save` in game and run `docker stop -t 60 ModernUO`, and wait for
+      their confirmation that it has stopped.
+   2. Back up live's saves: copy `/work/modernuo/Distribution/Saves` to
+      `/work/modernuo/Distribution/Backups/Publish/vX.Y.Z-<timestamp>` (gitignored).
+   3. In `/work/modernuo`: `git pull --ff-only origin main && git submodule sync &&
+      git submodule update --init --recursive`. A pull alone leaves the module at its old
+      commit. Check the PlayerBots patches are present (see the shard's `CLAUDE.md`).
+   4. Build: `dotnet build Projects/Application/Application.csproj -c Release`.
+   5. Ask the user to run `docker start ModernUO` and check the log for
+      `PlayerBots X.Y.Z loaded`.
+6. **Tag.** Only after the user confirms live is running the new version: create an
+   annotated tag `vX.Y.Z` on module `main` whose message is that version's
+   `CHANGELOG.md` entry, and push it (`git push origin vX.Y.Z`).
+
+Never move, delete or re-push an existing tag. A mistake in a release gets a new PATCH
+version, not a changed tag.
