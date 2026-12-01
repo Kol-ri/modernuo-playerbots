@@ -19,6 +19,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Server.Commands;
 using Server.Items;
 using Server.Logging;
@@ -831,6 +832,64 @@ public static class BotManager
     }
 
     // ---- Body creation ------------------------------------------------------------
+
+    /// <summary>
+    /// Brings a dead bot back to life with its pack and clothes. PlayerMobile.Resurrect puts a
+    /// DeathRobe on it; once the bot is dressed again that robe is deleted (never dropped).
+    /// Only robes the resurrection created go: a DeathRobe the bot already had, worn or in its
+    /// pack (bought, say), is left alone. Every revive path (core and add-ons) uses this.
+    /// </summary>
+    public static void ResurrectAndDress(PlayerMobile bot)
+    {
+        var hadBefore = new HashSet<Item>(bot.Items.OfType<DeathRobe>());
+
+        if (bot.Backpack is { } pack)
+        {
+            foreach (var robe in pack.FindItemsByType<DeathRobe>())
+            {
+                hadBefore.Add(robe);
+            }
+        }
+
+        bot.Resurrect();
+
+        if (!bot.Alive)
+        {
+            return; // A region refused it; nothing was given.
+        }
+
+        // Death takes the clothes (they are on the corpse). The pack itself stays with the bot.
+        if (bot.Backpack == null)
+        {
+            bot.AddItem(new Backpack { Movable = false });
+        }
+
+        DressBot(bot);
+
+        for (var i = bot.Items.Count - 1; i >= 0; i--)
+        {
+            if (bot.Items[i] is DeathRobe robe && !hadBefore.Contains(robe))
+            {
+                robe.Delete();
+            }
+        }
+
+        // Collected first: deleting while enumerating the pack would change it underneath.
+        var given = new List<Item>();
+
+        foreach (var robe in bot.Backpack.FindItemsByType<DeathRobe>())
+        {
+            if (!hadBefore.Contains(robe))
+            {
+                given.Add(robe);
+            }
+        }
+
+        foreach (var robe in given)
+        {
+            robe.Delete();
+        }
+    }
 
     /// <summary>Basic clothes. Also used after a bot is resurrected (death strips the clothes).
     /// A layer that is already worn (e.g. armor leggings that stay on through death) is left

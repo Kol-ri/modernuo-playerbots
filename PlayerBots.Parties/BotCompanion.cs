@@ -495,11 +495,10 @@ public sealed class BotCompanion
             return; // Wait until the ghost stands somewhere a body fits.
         }
 
-        bot.Resurrect();
+        BotManager.ResurrectAndDress(bot);
         bot.Hits = bot.HitsMax / 2;
         bot.Stam = bot.StamMax / 2;
         bot.Mana = bot.ManaMax / 2;
-        BotManager.DressBot(bot);
         _dead = false;
         Reply("Ugh... back on my feet. Let's not do that again.");
     }

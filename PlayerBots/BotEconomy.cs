@@ -479,19 +479,11 @@ public static class BotEconomy
         }
 
         bot.MoveToWorld(spot, map);
-        bot.Resurrect();
+        BotManager.ResurrectAndDress(bot);
 
         bot.Hits = bot.HitsMax;
         bot.Stam = bot.StamMax;
         bot.Mana = bot.ManaMax;
-
-        // Death takes the clothes (they are on the corpse). The pack itself stays with the bot.
-        if (bot.Backpack == null)
-        {
-            bot.AddItem(new Backpack { Movable = false });
-        }
-
-        BotManager.DressBot(bot);
 
         var fee = PackGold(bot) * BotConfig.ReviveGoldLossPercent / 100;
 
