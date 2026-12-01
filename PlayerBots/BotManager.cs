@@ -253,7 +253,7 @@ public static class BotManager
     // ---- Commands -----------------------------------------------------------------
 
     [Usage("BotCreate <name> [job]")]
-    [Description("Creates a player bot at your location. Jobs: socialite, crafter, miner, adventurer, merchant, builder. Default: the first job not in playerBots.disabledJobs.")]
+    [Description("Creates a player bot at your location. Jobs: socialite, crafter, miner, adventurer, mage, merchant, builder. Default: the first job not in playerBots.disabledJobs.")]
     private static void BotCreate_OnCommand(CommandEventArgs e)
     {
         var gm = e.Mobile;

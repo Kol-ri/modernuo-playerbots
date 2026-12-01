@@ -3,8 +3,9 @@
 //
 //  Companions learn from fights. When a creature dies, every companion that damaged it in
 //  the last two minutes gains in the skills it actually used (its weapon skill and Tactics
-//  if it fought in melee or with a bow, Magery if it cast, Healing if it bandaged) and has a
-//  chance at +1 to the weapon skill's primary stat.
+//  if it fought in melee or with a bow, Magery if it cast, Evaluating Intelligence if it
+//  cast an attack spell, Healing if it bandaged, and half as much Meditation if it ran low
+//  on mana) and has a chance at +1 to the main skill's primary stat.
 //
 //  How much depends on the danger ratio (CompanionDanger.Ratio, threat / power): nothing
 //  below 0.25, then 0.5 skill points x ratio squared, at most 2.0 per skill per kill, all
@@ -97,9 +98,20 @@ public static class CompanionGrowth
                 RaiseSkill(bot, SkillName.Magery, gain, changes);
             }
 
+            if (Core.TickCount - c.LastOffensiveCastAt < UsedWindowMs)
+            {
+                RaiseSkill(bot, SkillName.EvalInt, gain, changes);
+            }
+
             if (Core.TickCount - c.LastBandageAt < UsedWindowMs)
             {
                 RaiseSkill(bot, SkillName.Healing, gain, changes);
+            }
+
+            // Companions do not meditate actively; running low on mana is what trains it.
+            if (Core.TickCount - c.LastLowManaAt < UsedWindowMs)
+            {
+                RaiseSkill(bot, SkillName.Meditation, System.Math.Max(1, gain / 2), changes);
             }
         }
 

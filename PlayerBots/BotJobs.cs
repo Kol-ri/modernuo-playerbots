@@ -15,6 +15,8 @@
 //    merchant    Browses player vendors and buys what it wants; sells leftovers to NPCs
 //    adventurer  Travels to a dungeon waypoint, "hunts" for a while, returns with gold
 //                and gems, sells the gems
+//    mage        Like an adventurer, but casts, uses up reagents, and restocks them at an
+//                NPC shop that sells them
 //    builder     Saves gold, buys a house deed, walks to a build site and places it
 //
 //  WORK IS SIMULATED. Bots do not drive the real mining/crafting/combat code (that code
@@ -48,6 +50,8 @@ public static class BotJobs
     private const int SoundSwing = 0x23A;
     private const int AnimDig = 11;      // Same action the real mining code uses
     private const int AnimSwing = 9;     // One-handed attack swing
+    private const int AnimCast = 16;     // Directed spell cast
+    private const int SoundSpell = 0x29; // Lightning, a common attack spell
 
     // ---- Entry point --------------------------------------------------------------
 
@@ -84,7 +88,16 @@ public static class BotJobs
                 {
                     if (!MaybeShop(brain, bot, plan))
                     {
-                        PlanAdventurer(brain, bot, plan);
+                        PlanAdventurer(brain, bot, plan, false);
+                    }
+
+                    break;
+                }
+            case "mage":
+                {
+                    if (!MaybeShop(brain, bot, plan) && !PlanBuyReagents(brain, bot, plan))
+                    {
+                        PlanAdventurer(brain, bot, plan, true);
                     }
 
                     break;
@@ -407,7 +420,9 @@ public static class BotJobs
     //  ADVENTURER
     // =================================================================================
 
-    private static void PlanAdventurer(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    /// <summary>A dungeon trip. A <paramref name="caster"/> (mage) casts instead of swinging and
+    /// uses up a couple of reagents each round, which PlanBuyReagents restocks.</summary>
+    private static void PlanAdventurer(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, bool caster)
     {
         // 1. Carrying gems from the last trip: sell them (and bank the gold).
         if (CountOf(bot, IsGem) >= 4 && PlanSellTrip(brain, bot, plan, IsGem))
@@ -428,15 +443,20 @@ public static class BotJobs
         for (var i = 0; i < BotConfig.AdventurerCyclesPerTrip; i++)
         {
             plan.Enqueue(BotStep.Work(
-                "fighting monsters in the dungeon",
+                caster ? "casting at monsters in the dungeon" : "fighting monsters in the dungeon",
                 BotConfig.WorkCycleSeconds * 1000,
                 b =>
                 {
-                    b.Animate(AnimSwing, 5, 1, true, false, 0);
-                    b.PlaySound(SoundSwing);
+                    b.Animate(caster ? AnimCast : AnimSwing, caster ? 7 : 5, 1, true, false, 0);
+                    b.PlaySound(caster ? SoundSpell : SoundSwing);
                 },
                 b =>
                 {
+                    if (caster)
+                    {
+                        UseReagents(b, 2);
+                    }
+
                     // Loot for the round. Gold is the economy faucet; tune it in BotConfig.
                     var gold = Utility.RandomMinMax(BotConfig.AdventurerGoldMin, BotConfig.AdventurerGoldMax);
                     BotEconomy.GiveGold(b, BotEconomy.Scale(gold));
@@ -451,6 +471,91 @@ public static class BotJobs
 
         // Head home afterwards so the next plan starts in town (sell, shop, bank).
         plan.Enqueue(BotStep.WalkTo("heading back to town", bot.Map, brain.Home, 4));
+    }
+
+    // =================================================================================
+    //  MAGE (an adventurer that casts, and keeps itself in reagents)
+    // =================================================================================
+
+    private static readonly Type[] Reagents =
+    {
+        typeof(BlackPearl), typeof(Bloodmoss), typeof(Garlic), typeof(Ginseng),
+        typeof(MandrakeRoot), typeof(Nightshade), typeof(SpidersSilk), typeof(SulfurousAsh)
+    };
+
+    /// <summary>
+    /// If any reagent is below a quarter of BotConfig.MageReagentsWanted, walk to an NPC shop
+    /// that sells reagents and top them all up. Returns false (go hunting instead) when nothing
+    /// is needed or no shop is in range; a failed trip backs off for ten minutes.
+    /// </summary>
+    private static bool PlanBuyReagents(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    {
+        var wanted = BotConfig.MageReagentsWanted;
+
+        if (wanted <= 0 || Core.TickCount - brain.ReagentShortageUntil < 0)
+        {
+            return false;
+        }
+
+        var low = false;
+
+        foreach (var type in Reagents)
+        {
+            if (bot.Backpack.GetAmount(type) < wanted / 4)
+            {
+                low = true;
+                break;
+            }
+        }
+
+        if (!low)
+        {
+            return false;
+        }
+
+        var vendor = BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, typeof(BlackPearl));
+
+        if (vendor == null)
+        {
+            brain.ReagentShortageUntil = Core.TickCount + 10 * 60 * 1000L;
+            WarnOnce(brain, "no NPC vendor selling reagents near home");
+            return false;
+        }
+
+        var keep = brain.Profile.GoldReserve / 4;
+
+        plan.Enqueue(BotStep.WalkTo("heading to the mage shop for reagents", bot.Map, vendor.Location, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.Do("buying reagents", b =>
+        {
+            var bought = 0;
+
+            foreach (var type in Reagents)
+            {
+                var need = wanted - b.Backpack.GetAmount(type);
+
+                if (need > 0)
+                {
+                    bought += BotEconomy.BuyFromNpcVendor(b, vendor, type, need, keep);
+                }
+            }
+
+            if (bought == 0)
+            {
+                // Out of stock or out of money: hunt for a while before trying again.
+                brain.ReagentShortageUntil = Core.TickCount + 10 * 60 * 1000L;
+            }
+        }));
+        return true;
+    }
+
+    /// <summary>Uses up one each of <paramref name="kinds"/> randomly chosen reagents the bot has.</summary>
+    private static void UseReagents(PlayerMobile bot, int kinds)
+    {
+        for (var i = 0; i < kinds; i++)
+        {
+            var type = Reagents[Utility.Random(Reagents.Length)];
+            bot.Backpack?.ConsumeTotal(type, 1);
+        }
     }
 
     private static bool IsGem(Item item) => item is Citrine or Amber;
