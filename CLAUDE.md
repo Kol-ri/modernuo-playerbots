@@ -22,6 +22,9 @@ the shard's `CLAUDE.md` (code audit rules, dev/live rules) for everything in it.
 
 - `main` = stable (what live shards run). `dev` = tested work. `feature/<name>` = one
   branch per new feature, created from `dev`.
+- **Never force-push, and never delete `main` or `dev`**, locally or on `origin`. Shards
+  point at commits on these branches; rewriting them strands those pointers. If a force
+  push ever seems necessary, stop and ask the user first.
 - Work on a `feature/<name>` branch. Test it on the dev shard by checking that branch out
   in the shard's submodule, then merge it into `dev` (`--no-ff`) and delete the branch.
 - `main` only moves when the shard publishes: `git checkout main && git merge --ff-only dev`,
