@@ -38,3 +38,10 @@ The module is committed and pushed **first**, the shard second:
 
 A shard commit must never point at a module commit that has not been pushed, or other
 checkouts (the live shard) cannot fetch it.
+
+## Publishing a shard
+
+When a shard publishes (only when its user says "publish"; see the shard's `CLAUDE.md`):
+merge module `dev` into `main` with `--ff-only` and push, then publish the shard. The live
+checkout must run `git submodule sync && git submodule update --init --recursive` after
+its `git pull`: a pull alone leaves the module at its old commit.
