@@ -222,8 +222,9 @@ it when it dies. `patches/modernuo-bot-death.patch` changes `Mobiles/PlayerMobil
 of being deleted, and `Alive` treats its ghost body as dead, so `Resurrect` works.
 `KeepsBodyOnDeath` is true only for bots with a running brain; everything else dies as in
 stock ModernUO. The patch adds nothing to the world save. Without it (or with
-`playerBots.enabled` off), a dying bot is deleted, and a bot saved as a ghost loads as a
-living, ghost-bodied mobile until the patch and module are back; nothing fails at load.
+`playerBots.enabled` off), a dying bot is deleted and its profile is dropped at the next
+start-up, and a bot saved as a ghost loads as a living, ghost-bodied mobile until the patch
+and module are back; nothing fails at load.
 
 ## PlayerBots.Parties (add-on)
 
@@ -375,8 +376,6 @@ once per kind of creature and master, and every gain is logged.
 
 ## Known issues
 
-- **Without the bot death patch, a bot that dies is deleted** and its profile is dropped at
-  the next start-up. See "Bot death patch".
 - **Idle bots die like unpatched ones.** Bots over `playerBots.maxActive` have no running
   brain, so `KeepsBodyOnDeath` is false for them: one that dies is deleted, and one saved as
   a ghost loads as a living, ghost-bodied mobile until it gets a brain again (then it is
