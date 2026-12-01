@@ -147,7 +147,7 @@ holds what you override.
 | `oreToSmelt` | `24` | |
 | `crafterIngotsWanted` | `100` | Ingots a crafter buys at once. |
 | `houseDeedCost` | `45000` | What a builder pays for a house deed. |
-| `reviveDelaySeconds` | `30` | Time spent as a ghost. |
+| `reviveDelaySeconds` | `30` | Time spent as a ghost (inactive; see "Known issues"). |
 | `reviveGoldLossPercent` | `10` | Fee taken from pack gold on resurrection. |
 
 ## PlayerBots.Parties (add-on)
@@ -258,3 +258,12 @@ companions can be talked to as well as ordered about.
 - `dev`: tested work, merged into `main` with `--ff-only` when a shard publishes.
 - `feature/<name>`: one per new feature, branched from `dev` and merged back into `dev`
   once it has been tested on a dev shard.
+
+## Known issues
+
+- **A bot that dies is deleted.** Bot bodies are created without the `Mobile.Player` flag,
+  and ModernUO deletes any non-player mobile when it dies, so the bot never becomes a ghost:
+  the ghost-and-revive code (`reviveDelaySeconds`, `reviveGoldLossPercent`) does not run,
+  and the bot's profile is dropped at the next start-up. Setting the flag is not a one-line
+  fix: ModernUO moves every `Player` mobile to the Internal map when the world loads (as a
+  logged-out character), and the flag also changes notoriety and guard behaviour.
