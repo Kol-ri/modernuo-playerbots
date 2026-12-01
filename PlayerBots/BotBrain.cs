@@ -412,6 +412,9 @@ public sealed class BotBrain
 
         BotEconomy.ReviveAtHealer(bot, Profile);
         _deadSince = 0;
+
+        // The planner only resets this when it next plans, which waits for a player to log in.
+        Activity = "standing around";
         Profile.Remember("Was killed and had to be resurrected.");
         PauseFor(TimeSpan.FromSeconds(5));
     }

@@ -9,7 +9,7 @@ resurrected, and chat with nearby players, optionally through a local LLM (Kobol
 
 | Folder | What it does | Depends on |
 |---|---|---|
-| `PlayerBots/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO |
+| `PlayerBots/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO, plus a one-file patch so dying bots become ghosts (recommended) |
 | `PlayerBots.Parties/` (add-on) | Players invite bots into their party; a bot with combat skill joins as a companion that follows, fights, heals and takes orders. | the core, plus a two-file ModernUO patch |
 | `PlayerBots.<Name>/` (add-ons) | Optional behaviour that plugs into the core. Each add-on lives in its own folder and is switched on or off with its own setting. | the core |
 
@@ -44,12 +44,20 @@ git submodule add -b main https://github.com/Kol-ri/modernuo-playerbots Projects
 ```
 
 Delete or leave out any `PlayerBots.*` add-on folders you do not want: a folder that is
-not there is not compiled. Then build and start the server:
+not there is not compiled. Apply the bot death patch (see "Bot death patch"; without it a
+bot that dies is deleted), then build and start the server. From the ModernUO root:
 
 ```sh
+git apply Projects/UOContent/Custom/PlayerBots/patches/modernuo-bot-death.patch
 dotnet build Projects/Application/Application.csproj -c Release
 cd Distribution && dotnet ModernUO.dll
 ```
+
+The patches change ModernUO's own files, so they are part of the shard's code, not the
+module: commit them with the shard and make sure every server that runs this module
+(e.g. a live shard you publish to) gets the same patched files. Each patch calls into the
+core, so a patched ModernUO needs the module present; to remove the module, reverse the
+patches first (`git apply -R ...`).
 
 ### Core + add-ons
 
@@ -57,9 +65,10 @@ Keep the add-on folders next to `PlayerBots/`, apply any ModernUO patch the add-
 section below asks for, and rebuild. Each add-on has an `enabled` setting, so you can
 turn it off without removing its files.
 
-For core + `PlayerBots.Parties`, from the ModernUO root:
+For core + `PlayerBots.Parties`, from the ModernUO root, apply both patches:
 
 ```sh
+git apply Projects/UOContent/Custom/PlayerBots/patches/modernuo-bot-death.patch
 git apply Projects/UOContent/Custom/PlayerBots/patches/modernuo-party-invite.patch
 dotnet build Projects/Application/Application.csproj -c Release
 ```
@@ -148,7 +157,7 @@ holds what you override.
 | `oreToSmelt` | `24` | |
 | `crafterIngotsWanted` | `100` | Ingots a crafter buys at once. |
 | `houseDeedCost` | `45000` | What a builder pays for a house deed. |
-| `reviveDelaySeconds` | `30` | Time spent as a ghost (inactive; see "Known issues"). |
+| `reviveDelaySeconds` | `30` | Time spent as a ghost before resurrection (see "Death"). |
 | `reviveGoldLossPercent` | `10` | Fee taken from pack gold on resurrection. |
 
 ### Job stats
@@ -168,6 +177,33 @@ enforced on top. A bot made with `[BotCreate` and a job that has no template get
 | miner | 70–90 | 30–45 | 20–35 | Mining and lumberjacking train Str |
 | builder | 50–70 | 35–50 | 35–50 | Carpentry trains Str, then Dex |
 
+### Death
+
+With the bot death patch, a bot that dies becomes a ghost like a player: its corpse holds
+its clothes and everything in its pack (gold, ore, crafted goods); the backpack itself, and
+blessed items, stay with the bot. While a ghost it does no job, trades nothing, does not
+chat (LLM or canned), refuses party invites and takes no party orders. After
+`reviveDelaySeconds` it is resurrected at the healer nearest its home (or at home if there
+is none), dressed again, with `reviveGoldLossPercent` of its pack gold taken (usually
+none: the gold is on the corpse). It does not go back for its corpse; its bank is untouched,
+so its job carries on.
+
+Murder counts are unchanged by a bot's death: ModernUO only counts a murder when the victim
+reports it, and a bot has no client to answer the report. A player who kills a bot gets the
+same fame as for killing a player with that fame (`fame / 100`, plus 30% on Felucca); bots
+only have fame they earned as companions.
+
+#### Bot death patch
+
+Bot bodies do not carry the `Mobile.Player` flag, and ModernUO deletes any mobile without
+it when it dies. `patches/modernuo-bot-death.patch` changes `Mobiles/PlayerMobile.cs`: in
+`OnDeath`, a mobile for which `BotManager.KeepsBodyOnDeath` is true becomes a ghost instead
+of being deleted, and `Alive` treats its ghost body as dead, so `Resurrect` works.
+`KeepsBodyOnDeath` is true only for bots with a running brain; everything else dies as in
+stock ModernUO. The patch adds nothing to the world save. Without it (or with
+`playerBots.enabled` off), a dying bot is deleted, and a bot saved as a ghost loads as a
+living, ghost-bodied mobile until the patch and module are back; nothing fails at load.
+
 ## PlayerBots.Parties (add-on)
 
 A player adds a bot to their party with the normal party "Add" (context menu or the party
@@ -183,23 +219,24 @@ A companion stops its job and follows its master on its own faster timer: it fig
 attacks the party (and, in the Aggressive stance, hostile monsters near the master), casts
 real spells with real reagents, bandages and cures the party, and catches up after a
 recall. It leaves when told to, when removed from the party, or when the master logs out.
-Parties are not saved, so companions end at a restart. A companion that dies is deleted,
-like any bot (see "Known issues"); the ghost-and-revive code (`reviveSeconds`) does not run
-until that is fixed.
+Parties are not saved, so companions end at a restart. A companion that dies (with the bot
+death patch, see "Death") follows its master as a ghost, takes no orders, says nothing,
+and is revived where it stands after `reviveSeconds`.
 
 On joining, the bot banks its gold and loose items, and everything it is given (weapon,
 shield, armor, spellbook, supplies) is blessed and immovable, so a dead companion leaves
 nothing worth looting.
 
-### ModernUO patch
+### Party invite patch
 
 Bot bodies do not carry the `Mobile.Player` flag, and ModernUO's party "Add" checks reject
 any mobile without it as a creature ("The creature ignores your offer."). The patch in
 `patches/modernuo-party-invite.patch` changes the two checks
 (`Engines/Party/AddPartyTarget.cs`, `Context Menus/AddToParty.cs`) to also admit mobiles
 for which `BotManager.AcceptsPartyInvites` is true. That is false unless an add-on that
-answers invites is loaded, so a core-only shard behaves exactly like stock ModernUO even
-with the patch applied. Without the patch the add-on loads but bots cannot be invited.
+answers invites is loaded (and for a ghost bot), so a core-only shard behaves exactly like
+stock ModernUO even with the patch applied. Without the patch the add-on loads but bots
+cannot be invited.
 
 ### Orders
 
@@ -243,7 +280,7 @@ companions can be talked to as well as ordered about.
 | `manaReservePercent` | `30` | Mana kept for healing; attack spells stop below it. |
 | `catchUpRange` / `catchUpDelaySeconds` | `30` / `4` | Master this far (or on another facet) this long: the bot recalls to them. |
 | `stuckSeconds` | `8` | No progress this long: moved beside the master. |
-| `reviveSeconds` | `45` | Ghost time before a dead companion revives (inactive until bot death is fixed; see "Known issues"). |
+| `reviveSeconds` | `45` | Ghost time before a dead companion revives (needs the bot death patch). |
 | `outfit` / `armor` | `true` / `true` | Give a weapon, shield and spellbook / studded leather on joining. |
 | `freeSupplies` | `true` | Keep bandages, reagents and arrows topped up (blessed). |
 | `supplySeconds` | `30` | How often supplies are checked. |
@@ -279,12 +316,14 @@ companions can be talked to as well as ordered about.
 
 ## Known issues
 
-- **A bot that dies is deleted.** Bot bodies are created without the `Mobile.Player` flag,
-  and ModernUO deletes any non-player mobile when it dies, so the bot never becomes a ghost:
-  the ghost-and-revive code (`reviveDelaySeconds`, `reviveGoldLossPercent`) does not run,
-  and the bot's profile is dropped at the next start-up. Setting the flag is not a one-line
-  fix: ModernUO moves every `Player` mobile to the Internal map when the world loads (as a
-  logged-out character), and the flag also changes notoriety and guard behaviour.
+- **Without the bot death patch, a bot that dies is deleted** and its profile is dropped at
+  the next start-up. See "Bot death patch".
+- **Idle bots die like unpatched ones.** Bots over `playerBots.maxActive` have no running
+  brain, so `KeepsBodyOnDeath` is false for them: one that dies is deleted, and one saved as
+  a ghost loads as a living, ghost-bodied mobile until it gets a brain again (then it is
+  resurrected normally).
+- **A revived bot does not go back for its corpse.** What was in its pack (gold, ore,
+  crafted goods) stays on the corpse for anyone to loot until the corpse decays.
 
 ## License
 

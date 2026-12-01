@@ -151,6 +151,15 @@ public static class BotCompanionHooks
 
         rest = rest.TrimStart(',', ':', ' ').ToLowerInvariant();
 
+        // A ghost takes no orders and does not chat; it only follows until it is revived. What
+        // was said to it is still consumed, so nearby bots do not answer for it.
+        addressed = addressed.FindAll(c => c.Body?.Alive == true);
+
+        if (addressed.Count == 0)
+        {
+            return true;
+        }
+
         if (rest is "attack" or "kill" or "get" or "attack that" or "kill that" or "get them" or "attack this")
         {
             master.SendMessage(0x3B2, "Whom should they attack?");
