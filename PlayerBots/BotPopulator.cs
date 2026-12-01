@@ -441,7 +441,8 @@ public static class BotPopulator
     {
         new()
         {
-            Job = "socialite", Weight = 30, MinChat = 55, MaxChat = 85, MinGold = 800, MaxGold = 4000,
+            // Keep below every other job's Weight: socialite is the rarest job.
+            Job = "socialite", Weight = 3, MinChat = 55, MaxChat = 85, MinGold = 800, MaxGold = 4000,
             Personas = new[]
             {
                 "A chatty townsperson who spends the day hanging around the bank and the tavern, trading news.",
