@@ -1,0 +1,41 @@
+diff --git a/Projects/UOContent/Mobiles/PlayerMobile.cs b/Projects/UOContent/Mobiles/PlayerMobile.cs
+index c190c1572..11d8c81c3 100644
+--- a/Projects/UOContent/Mobiles/PlayerMobile.cs
++++ b/Projects/UOContent/Mobiles/PlayerMobile.cs
+@@ -2405,6 +2405,10 @@ public override void OnDamage(int amount, Mobile from, bool willKill)
+             base.OnDamage(amount, from, willKill);
+         }
+ 
++        // Player bots have no Player flag, which Mobile.Alive needs to count a ghost body as dead.
++        public override bool Alive =>
++            base.Alive && !(!Player && Body.IsGhost && PlayerBots.BotManager.KeepsBodyOnDeath(this));
++
+         public override void Resurrect()
+         {
+             var wasAlive = Alive;
+@@ -2506,7 +2510,24 @@ public override DeathMoveResult GetInventoryMoveResultFor(Item item)
+ 
+         public override void OnDeath(Container c)
+         {
+-            base.OnDeath(c);
++            // Mobile.OnDeath deletes anything without the Player flag; a player bot becomes a ghost instead.
++            if (!Player && PlayerBots.BotManager.KeepsBodyOnDeath(this))
++            {
++                Player = true;
++
++                try
++                {
++                    base.OnDeath(c);
++                }
++                finally
++                {
++                    Player = false;
++                }
++            }
++            else
++            {
++                base.OnDeath(c);
++            }
+ 
+             EquipSnapshot = null;
+ 

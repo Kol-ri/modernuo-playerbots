@@ -77,7 +77,8 @@ public static class BotManager
     /// </summary>
     public static bool AcceptsPartyInvites(Mobile m)
     {
-        if (!IsBot(m))
+        // A ghost answers nothing until it is resurrected.
+        if (!IsBot(m) || !m.Alive)
         {
             return false;
         }
@@ -92,6 +93,14 @@ public static class BotManager
 
         return false;
     }
+
+    /// <summary>
+    /// True if <paramref name="m"/> is a running bot, which becomes a ghost on death like a player
+    /// instead of being deleted (bots lack the Mobile.Player flag). Called by ModernUO's
+    /// PlayerMobile.OnDeath and Alive (see README, "Bot death patch"); without that patch, or
+    /// with playerBots.enabled off, dying bots are deleted and saved ghosts load as living bodies.
+    /// </summary>
+    public static bool KeepsBodyOnDeath(Mobile m) => IsBot(m);
 
     /// <summary>How many real players (clients with a character) are online. Bots freeze at 0.</summary>
     public static int PlayersOnline { get; private set; }
