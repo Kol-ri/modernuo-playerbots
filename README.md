@@ -176,3 +176,22 @@ holds what you override.
   and the bot's profile is dropped at the next start-up. Setting the flag is not a one-line
   fix: ModernUO moves every `Player` mobile to the Internal map when the world loads (as a
   logged-out character), and the flag also changes notoriety and guard behaviour.
+
+## License
+
+Copyright (C) 2026 Kolri
+
+modernuo-playerbots is free software, licensed under the GNU General Public License,
+version 3 (GPL-3.0). The full text is in [`LICENSE`](LICENSE).
+
+It is built for [ModernUO](https://github.com/modernuo/ModernUO), which is also licensed
+under GPL-3.0: the module compiles into ModernUO's `UOContent.dll` and uses its APIs.
+Code copied or adapted from ModernUO keeps its original copyright notice.
+
+This program is free software: you can redistribute it and/or modify it under the terms
+of the GNU General Public License as published by the Free Software Foundation, version 3
+of the License.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
