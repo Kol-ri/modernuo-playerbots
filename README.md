@@ -193,7 +193,7 @@ do for any player.
 | crafter | 60–80 | 30–45 | 30–45 | Smithing and mining train Str |
 | merchant | 25–40 | 25–40 | 55–75 | Lore skills train Int |
 | adventurer | 70–90 | 50–70 | 25–40 | Warrior; Str 70+ wears the full `PlayerBots.Parties` companion kit |
-| mage | 35–50 | 25–40 | 70–90 | Caster; Str 35+ wears the companion kit's studded chest |
+| mage | 35–50 | 25–40 | 70–90 | Caster; as a companion it wears the leather kit (25 Str at most) |
 | miner | 70–90 | 30–45 | 20–35 | Mining and lumberjacking train Str |
 | builder | 50–70 | 35–50 | 35–50 | Carpentry trains Str, then Dex |
 
@@ -204,7 +204,8 @@ its clothes and everything in its pack (gold, ore, crafted goods); the backpack 
 blessed items, stay with the bot. While a ghost it does no job, trades nothing, does not
 chat (LLM or canned), refuses party invites and takes no party orders. After
 `reviveDelaySeconds` it is resurrected at the healer nearest its home (or at home if there
-is none), dressed again, with `reviveGoldLossPercent` of its pack gold taken (usually
+is none), dressed again (the death robe ModernUO gives on resurrection is removed, never
+dropped; a death robe it already owned is kept), with `reviveGoldLossPercent` of its pack gold taken (usually
 none: the gold is on the corpse). It does not go back for its corpse; its bank is untouched,
 so its job carries on.
 
@@ -221,8 +222,9 @@ it when it dies. `patches/modernuo-bot-death.patch` changes `Mobiles/PlayerMobil
 of being deleted, and `Alive` treats its ghost body as dead, so `Resurrect` works.
 `KeepsBodyOnDeath` is true only for bots with a running brain; everything else dies as in
 stock ModernUO. The patch adds nothing to the world save. Without it (or with
-`playerBots.enabled` off), a dying bot is deleted, and a bot saved as a ghost loads as a
-living, ghost-bodied mobile until the patch and module are back; nothing fails at load.
+`playerBots.enabled` off), a dying bot is deleted and its profile is dropped at the next
+start-up, and a bot saved as a ghost loads as a living, ghost-bodied mobile until the patch
+and module are back; nothing fails at load.
 
 ## PlayerBots.Parties (add-on)
 
@@ -335,7 +337,7 @@ once per kind of creature and master, and every gain is logged.
 | `catchUpRange` / `catchUpDelaySeconds` | `30` / `4` | Master this far (or on another facet) this long: the bot recalls to them. |
 | `stuckSeconds` | `8` | No progress this long: moved beside the master. |
 | `reviveSeconds` | `45` | Ghost time before a dead companion revives (needs the bot death patch). |
-| `outfit` / `armor` | `true` / `true` | Give a weapon, shield and spellbook / studded leather on joining. |
+| `outfit` / `armor` | `true` / `true` | Give a weapon, shield and spellbook / armor on joining: a leather cap and studded leather for fighters; full leather (cap, gorget, sleeves, gloves, tunic, leggings) for pure mages, which allows full-rate meditation (studded halves it). A mage still in an older studded kit is switched to leather when it next joins. |
 | `freeSupplies` | `true` | Keep bandages, reagents and arrows topped up (blessed). |
 | `supplySeconds` | `30` | How often supplies are checked. |
 | `bandages` / `reagents` / `arrows` | `30` / `20` / `100` | Amounts kept. |
@@ -374,8 +376,6 @@ once per kind of creature and master, and every gain is logged.
 
 ## Known issues
 
-- **Without the bot death patch, a bot that dies is deleted** and its profile is dropped at
-  the next start-up. See "Bot death patch".
 - **Idle bots die like unpatched ones.** Bots over `playerBots.maxActive` have no running
   brain, so `KeepsBodyOnDeath` is false for them: one that dies is deleted, and one saved as
   a ghost loads as a living, ghost-bodied mobile until it gets a brain again (then it is

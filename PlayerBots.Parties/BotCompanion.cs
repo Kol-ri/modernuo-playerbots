@@ -495,11 +495,10 @@ public sealed class BotCompanion
             return; // Wait until the ghost stands somewhere a body fits.
         }
 
-        bot.Resurrect();
+        BotManager.ResurrectAndDress(bot);
         bot.Hits = bot.HitsMax / 2;
         bot.Stam = bot.StamMax / 2;
         bot.Mana = bot.ManaMax / 2;
-        BotManager.DressBot(bot);
         _dead = false;
         Reply("Ugh... back on my feet. Let's not do that again.");
     }
@@ -1013,7 +1012,17 @@ public sealed class BotCompanion
             Equip(bot, new MetalKiteShield());
         }
 
-        if (PartyConfig.Armor)
+        if (PartyConfig.Armor && IsPureMage(bot))
+        {
+            // Leather allows full meditation; studded halves a mage's mana regeneration (AOS).
+            EquipReplacing(bot, new LeatherCap());
+            EquipReplacing(bot, new LeatherGorget());
+            EquipReplacing(bot, new LeatherArms());
+            EquipReplacing(bot, new LeatherGloves());
+            EquipReplacing(bot, new LeatherChest());
+            EquipReplacing(bot, new LeatherLegs());
+        }
+        else if (PartyConfig.Armor)
         {
             Equip(bot, new LeatherCap());
             Equip(bot, new StuddedGorget());
@@ -1044,6 +1053,30 @@ public sealed class BotCompanion
         {
             item.Delete();
         }
+    }
+
+    /// <summary>
+    /// Like Equip, but first clears the layer: an earlier kit piece (blessed and immovable, such
+    /// as the studded set a mage got before it wore leather) is deleted, and ordinary clothing
+    /// (long pants under leggings) goes into the pack. Anything else keeps the layer.
+    /// </summary>
+    private static void EquipReplacing(PlayerMobile bot, Item item)
+    {
+        var worn = bot.FindItemOnLayer(item.Layer);
+
+        if (worn != null && worn.GetType() != item.GetType())
+        {
+            if (worn is BaseArmor && worn.LootType == LootType.Blessed && !worn.Movable)
+            {
+                worn.Delete();
+            }
+            else if (worn.Movable && bot.Backpack != null)
+            {
+                bot.Backpack.DropItem(worn);
+            }
+        }
+
+        Equip(bot, item);
     }
 
     private static void Give(PlayerMobile bot, Item item)
