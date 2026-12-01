@@ -344,6 +344,19 @@ public static class BotManager
 
     public static void SaveProfiles() => BotProfileStore.Save(Profiles);
 
+    /// <summary>The body serials that have a bot profile, dormant bots included.</summary>
+    internal static HashSet<uint> ProfileSerials()
+    {
+        var set = new HashSet<uint>(Profiles.Count);
+
+        foreach (var p in Profiles)
+        {
+            set.Add(p.Serial);
+        }
+
+        return set;
+    }
+
     // ---- Facet changes (e.g. replacing Felucca's map) ------------------------------------
 
     [Usage("BotRetireFacet <facet>")]
