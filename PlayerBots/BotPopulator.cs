@@ -52,6 +52,11 @@ public sealed class JobTemplate
     public string[] Wants;                               // Item type-name fragments to shop for
     public int MinGold, MaxGold;                         // Starting pack gold
     public int MinChat, MaxChat;                         // Chattiness range (0-100)
+
+    // Starting stat ranges, shaped by the job's skills as a real player's would be. Each
+    // stat stays at or below 100 (the pre-LBR per-stat maximum) and the three maximums sum
+    // to no more than 225 (the default stat cap); ApplyStats still enforces the body's cap.
+    public (int Min, int Max) Str, Dex, Int;
 }
 
 public static class BotPopulator
@@ -450,6 +455,7 @@ public static class BotPopulator
                 "A veteran who likes giving unasked-for tips about dungeons and monsters."
             },
             Skills = new[] { (SkillName.Musicianship, 50.0), (SkillName.Peacemaking, 40.0) },
+            Str = (25, 40), Dex = (35, 50), Int = (45, 65), // Bard: light, quick, sharp
             Wants = new[] { "Robe", "Hat", "Cloak" }
         },
         new()
@@ -462,6 +468,7 @@ public static class BotPopulator
                 "A carpenter who dreams of building a big house."
             },
             Skills = new[] { (SkillName.Blacksmith, 75.0), (SkillName.Tailoring, 60.0), (SkillName.Carpentry, 55.0), (SkillName.Mining, 50.0) },
+            Str = (60, 80), Dex = (30, 45), Int = (30, 45), // Smithing and mining train Str
             Wants = new[] { "Ingot", "Hammer", "Tongs", "Boards" }
         },
         new()
@@ -473,6 +480,7 @@ public static class BotPopulator
                 "A collector who only buys rare and unusual items and haggles over everything."
             },
             Skills = new[] { (SkillName.ItemID, 60.0), (SkillName.ArmsLore, 55.0) },
+            Str = (25, 40), Dex = (25, 40), Int = (55, 75), // Lore skills train Int
             Wants = new[] { "Sword", "Mace", "Armor", "Spellbook", "Ring", "Bracelet" }
         },
         new()
@@ -489,6 +497,9 @@ public static class BotPopulator
                 (SkillName.Swords, 70.0), (SkillName.Tactics, 70.0), (SkillName.Anatomy, 60.0),
                 (SkillName.Healing, 60.0), (SkillName.Parry, 50.0)
             },
+            // Str-heavy warrior. Str.Min must cover the Parties companion kit (mace and metal
+            // kite shield need 45 Str under AOS), or EquipItem refuses it.
+            Str = (70, 90), Dex = (50, 70), Int = (25, 40),
             Wants = new[] { "Sword", "Armor", "Shield", "Potion" }
         },
         new()
@@ -499,6 +510,7 @@ public static class BotPopulator
                 "A quiet miner who speaks in short sentences and cares mostly about ore prices."
             },
             Skills = new[] { (SkillName.Mining, 75.0), (SkillName.Lumberjacking, 50.0) },
+            Str = (70, 90), Dex = (30, 45), Int = (20, 35), // Mining and lumberjacking train Str
             Wants = new[] { "Pickaxe", "Shovel", "Boots" }
         },
         new()
@@ -509,6 +521,7 @@ public static class BotPopulator
                 "A wealthy settler saving up for a house and often asking where there is good land."
             },
             Skills = new[] { (SkillName.Carpentry, 65.0) },
+            Str = (50, 70), Dex = (35, 50), Int = (35, 50), // Carpentry trains Str, then Dex
             Wants = new[] { "Boards", "Hammer" }
         }
     };
@@ -611,5 +624,90 @@ public static class BotPopulator
 
         // Starting gold comes from the template, not the generic 2000 in CreateBody.
         body.Backpack?.DropItem(new Items.Gold(gold));
+
+        ApplyStats(
+            body,
+            Utility.RandomMinMax(t.Str.Min, t.Str.Max),
+            Utility.RandomMinMax(t.Dex.Min, t.Dex.Max),
+            Utility.RandomMinMax(t.Int.Min, t.Int.Max)
+        );
+    }
+
+    /// <summary>
+    /// Raises any stat below the minimum of the bot's job range up to it (bodies made before
+    /// bots had stats start at 0). Never lowers a stat, never exceeds the body's stat cap, and
+    /// does nothing for a job without a template. Returns true if anything changed.
+    /// </summary>
+    public static bool RaiseStatsToJob(BotProfile profile, PlayerMobile body)
+    {
+        var t = FindJob(profile.Job);
+
+        if (t == null)
+        {
+            return false;
+        }
+
+        var str = Math.Max(body.RawStr, t.Str.Min);
+        var dex = Math.Max(body.RawDex, t.Dex.Min);
+        var intel = Math.Max(body.RawInt, t.Int.Min);
+
+        if (str == body.RawStr && dex == body.RawDex && intel == body.RawInt)
+        {
+            return false;
+        }
+
+        // Only the raises are trimmed to fit the cap; a stat already above its minimum stays.
+        var room = body.StatCap - (body.RawStr + body.RawDex + body.RawInt);
+        str = body.RawStr + Raise(str - body.RawStr, ref room);
+        dex = body.RawDex + Raise(dex - body.RawDex, ref room);
+        intel = body.RawInt + Raise(intel - body.RawInt, ref room);
+
+        if (str == body.RawStr && dex == body.RawDex && intel == body.RawInt)
+        {
+            return false;
+        }
+
+        ApplyStats(body, str, dex, intel);
+        return true;
+    }
+
+    private static int Raise(int wanted, ref int room)
+    {
+        var given = Math.Clamp(wanted, 0, Math.Max(room, 0));
+        room -= given;
+        return given;
+    }
+
+    /// <summary>Sets the raw stats, trimmed to the body's stat cap, then fills hits, stamina and mana.</summary>
+    private static void ApplyStats(PlayerMobile body, int str, int dex, int intel)
+    {
+        // Trim the largest stat first, so the job's main stat keeps its lead.
+        while (str + dex + intel > body.StatCap)
+        {
+            if (str >= dex && str >= intel)
+            {
+                str--;
+            }
+            else if (dex >= intel)
+            {
+                dex--;
+            }
+            else
+            {
+                intel--;
+            }
+        }
+
+        body.RawStr = str;
+        body.RawDex = dex;
+        body.RawInt = intel;
+
+        // A ghost stays a ghost; it is filled up when resurrected.
+        if (body.Alive)
+        {
+            body.Hits = body.HitsMax;
+            body.Stam = body.StamMax;
+            body.Mana = body.ManaMax;
+        }
     }
 }

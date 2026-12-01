@@ -128,6 +128,7 @@ public static class BotManager
 
         var stale = 0;
         var dormant = 0;
+        var statsRaised = 0;
 
         // Iterate a copy: profiles whose body is gone are removed from the list.
         foreach (var profile in Profiles.ToArray())
@@ -140,6 +141,11 @@ public static class BotManager
                 Profiles.Remove(profile);
                 stale++;
                 continue;
+            }
+
+            if (BotConfig.RaiseStatsOnStartup && BotPopulator.RaiseStatsToJob(profile, body))
+            {
+                statsRaised++;
             }
 
             // Over the cap: keep the bot (it still counts toward MaxBots) but leave it brainless
@@ -166,6 +172,11 @@ public static class BotManager
         EventSink.Speech += OnSpeech;
 
         logger.Information("PlayerBots: {Count} bots started", Brains.Count);
+
+        if (BotConfig.RaiseStatsOnStartup)
+        {
+            logger.Information("PlayerBots: raised stats of {Count} bots to their job's range", statsRaised);
+        }
 
         foreach (var addon in BotAddons.All)
         {
