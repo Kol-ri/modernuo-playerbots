@@ -100,6 +100,17 @@ Written to `Distribution/Data/PlayerBots/` (next to `ModernUO.dll`):
 or copy it between shards: a profile whose body is missing is dropped at start-up, and a
 body without a profile (an *orphan*) stands still forever.
 
+Never commit `bots.json` or any of its copies either: `bots.json.bak`, `bots.json.tmp`,
+`bots.json.broken-<date-time>` (see "Keeping bots.json safe") and the profile snapshots in
+`Distribution/Backups/PlayerBots/`. They hold the same shard-specific profiles. A shard
+should gitignore them, for example:
+
+```gitignore
+/Distribution/Data/PlayerBots/bots.json
+/Distribution/Data/PlayerBots/bots.json.*
+/Distribution/Backups
+```
+
 The two can drift apart on their own: `bots.json` is written the moment bots are created or
 deleted, bodies only at the next world save. A stop without a save (a crash, or stopping
 the server without `[save`) after `[BotDelete`, `[BotDeleteFacet` or `[BotRetireFacet`
