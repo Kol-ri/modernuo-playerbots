@@ -19,6 +19,8 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
   read-only instead of auto-populating over the lost profiles. Each world save also writes a
   profile snapshot to `Backups/PlayerBots`, keeping the newest `playerBots.profileBackups`
   (default 20), so profiles and bodies can be restored from the same save.
+- README: `bots.json` and its copies (`.bak`, `.tmp`, `.broken-*`, the snapshots in
+  `Backups/PlayerBots`) must never be committed; it lists the gitignore lines a shard needs.
 
 ## v1.2.0 (2026-12-01)
 
