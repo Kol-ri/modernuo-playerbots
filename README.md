@@ -26,6 +26,10 @@ lets it take a bot's think tick, see player speech first, drive a bot with
   - ModernUO upstream `main` at commit `bc2c0544797d` (2026-12-01);
   - .NET SDK 11.0.100 (ModernUO targets `net11.0`).
 
+  It runs wherever ModernUO runs (Windows, macOS, Linux): it is plain C# with no
+  platform-specific code. It has been tested on Linux, in Docker. Reports from Windows and
+  macOS users are welcome.
+
   Clone ModernUO with its full history (not `--depth 1`): its build computes the version
   from git history and fails on a shallow clone. ModernUO compiles content into
   `UOContent.dll`; it does not load scripts at start-up, so every change needs a rebuild
@@ -33,7 +37,8 @@ lets it take a bot's think tick, see player speech first, drive a bot with
 - Optional: [KoboldCpp](https://github.com/LostRuins/koboldcpp), or any server with an
   OpenAI-compatible `/v1/chat/completions` endpoint, for LLM chat. Without it, bots
   answer with canned lines.
-- Bots only work where there are spawn points and waypoints. `[BotAutoWaypoints` and
+- Bots only work where there are spawn points and waypoints, and none are built in (town
+  coordinates differ between eras and custom maps). `[BotAutoWaypoints` and
   `[BotAddTownSpawns` create a starting set from the world (see "First run").
 
 ## Quick start

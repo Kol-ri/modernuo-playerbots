@@ -361,6 +361,11 @@ public static class BotManager
 
         gm.SendMessage($"Created {made} of {count} bots. Total now {BotCount}.");
 
+        if (!here && made == 0 && BotPopulator.SpawnPoints.Count == 0)
+        {
+            gm.SendMessage("There are no spawn points yet: add them with [BotAddTownSpawns or [BotAddSpawn.");
+        }
+
         if (made < count)
         {
             gm.SendMessage("Some spawn attempts failed (no valid tiles). Check spawnpoints.json or use [BotAddSpawn.");
