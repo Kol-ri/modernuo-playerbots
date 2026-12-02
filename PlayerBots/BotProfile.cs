@@ -90,8 +90,8 @@ public class BotProfile
 /// world-save writer thread and only ever receives an already-serialized string.
 ///
 /// A save writes bots.json.tmp, flushes it to disk, then swaps it in with File.Replace,
-/// which keeps the previous file as bots.json.bak: a crash, kill or full disk mid-write can
-/// no longer leave a truncated bots.json (tested atomic on the Unraid shfs mount). If
+/// which keeps the previous file as bots.json.bak: a crash, kill or full disk mid-write
+/// cannot leave a truncated bots.json, as long as the file system renames atomically. If
 /// bots.json cannot be read, Load falls back to bots.json.bak. If neither can be read the
 /// store goes read-only: nothing is written, so a broken file is never overwritten by a
 /// near-empty list of new bots.

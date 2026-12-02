@@ -11,8 +11,8 @@
 //      over as an immutable snapshot.
 //    - EventSink.WorldSavePostSnapshot runs on ModernUO's world-save writer thread once the
 //      save files are written (where AutoArchive makes its backups): the file is written and
-//      old ones pruned there, off the loop. Writes on the Unraid share can take 100-300 ms,
-//      too long to do on the loop. No game state is touched on that thread.
+//      old ones pruned there, off the loop. Writes to a network or pooled-disk share can take
+//      100-300 ms, too long to do on the loop. No game state is touched on that thread.
 //
 //  Read-only mode (see BotProfileStore) writes no snapshots: an empty or partial list would
 //  push the good snapshots out of the kept set.
