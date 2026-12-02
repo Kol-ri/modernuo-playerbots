@@ -225,6 +225,10 @@ public static class BotProfileStore
         );
     }
 
+    // A save asked for while a world-save write was replacing bots.json; written once it is done.
+    private static List<BotProfile> _deferred;
+
+    /// <summary>Writes bots.json now. Game thread only.</summary>
     public static void Save(List<BotProfile> profiles)
     {
         if (ReadOnly)
@@ -233,10 +237,65 @@ public static class BotProfileStore
             return;
         }
 
+        // The writer thread may be replacing bots.json with the world-save copy right now: two
+        // writers would share bots.json.tmp, and the older copy could land last. Wait for it.
+        if (World.WorldState == WorldState.WritingSave)
+        {
+            if (_deferred == null)
+            {
+                Timer.DelayCall(TimeSpan.FromSeconds(1), SaveDeferred);
+            }
+
+            _deferred = profiles;
+            return;
+        }
+
+        _deferred = null;
+        WriteFile(Serialize(profiles));
+    }
+
+    private static void SaveDeferred()
+    {
+        var profiles = _deferred;
+        _deferred = null;
+
+        if (profiles != null)
+        {
+            Save(profiles);
+        }
+    }
+
+    /// <summary>
+    /// Writes bots.json at shutdown. Core has already waited for the world-save writer, but
+    /// WorldState can still read WritingSave because the loop never ran FinishWorldSave.
+    /// </summary>
+    public static void SaveAtShutdown(List<BotProfile> profiles)
+    {
+        if (ReadOnly)
+        {
+            return;
+        }
+
+        _deferred = null;
+        WriteFile(Serialize(profiles));
+    }
+
+    /// <summary>
+    /// Writes <paramref name="json"/> as bots.json (tmp, flush, swap, previous kept as .bak).
+    /// Called on the game thread, or on the world-save writer thread while game-thread saves
+    /// are held back (see Save); touches files only.
+    /// </summary>
+    public static void WriteFile(string json)
+    {
+        if (ReadOnly)
+        {
+            return;
+        }
+
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            WriteDurably(TmpPath, Serialize(profiles));
+            WriteDurably(TmpPath, json);
 
             if (File.Exists(FilePath))
             {
