@@ -6,6 +6,8 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+## v1.4.2 (2026-12-02)
+
 - Bot profiles are saved with every world save and at shutdown. Until now `bots.json` was
   written only when bots were created, deleted or moved, so memory notes and every other
   change to a profile were lost at each restart. The world-save copy is written after the
