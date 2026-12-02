@@ -134,7 +134,7 @@ public static class BotPopulator
     {
         SpawnPoints.Add(new SpawnPoint
         {
-            Map = at.Map?.Name ?? "Felucca",
+            Map = at.Map?.Name ?? BotConfig.DefaultFacet.Name,
             X = at.X,
             Y = at.Y,
             Z = at.Z,
@@ -257,7 +257,7 @@ public static class BotPopulator
         }
         catch
         {
-            return Map.Felucca;
+            return BotConfig.DefaultFacet;
         }
     }
 

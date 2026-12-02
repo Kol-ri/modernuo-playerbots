@@ -16,6 +16,12 @@
 //  The endpoint used is OpenAI-compatible:  POST {LlmBaseUrl}/chat/completions
 //  KoboldCpp supports this. Any other OpenAI-style server (llama.cpp server, Ollama's
 //  /v1, LM Studio, ...) also works by changing BotConfig.LlmBaseUrl.
+//
+//  BACK-OFF: a failed request stops all requests for BotConfig.LlmBackoffSeconds, so a
+//  shard without an LLM server (or with one that is down) gets canned lines and one
+//  warning per back-off instead of a warning for every line a player says. The back-off
+//  state is only read and written on the game thread: the async part just reports the
+//  error back through the same Post() as the reply.
 // =====================================================================================
 
 using System;
@@ -41,6 +47,19 @@ public static class BotLlm
     // is the one place ModernUO's code standards allow it (it is not game state).
     private static readonly SemaphoreSlim Gate = new(BotConfig.LlmMaxConcurrent, BotConfig.LlmMaxConcurrent);
 
+    // Game thread only. _backoffUntil is a Core.TickCount deadline, meaningful only while
+    // _backingOff is set (compare by subtraction: tick counts can wrap).
+    private static bool _backingOff;
+    private static long _backoffUntil;
+    private static bool _failedSinceLastReply;
+
+    /// <summary>Seconds left in the current back-off; 0 when requests are being sent.</summary>
+    public static int BackoffSecondsLeft =>
+        _backingOff && Core.TickCount - _backoffUntil < 0 ? (int)((_backoffUntil - Core.TickCount + 999) / 1000) : 0;
+
+    /// <summary>Ends a back-off now, e.g. after the LLM server has been started.</summary>
+    public static void ResetBackoff() => _backingOff = false;
+
     /// <summary>
     /// Ask the LLM for one chat line. Call from the game thread.
     /// <paramref name="onReply"/> runs back on the game thread; it receives null if the
@@ -54,6 +73,17 @@ public static class BotLlm
             return;
         }
 
+        if (_backingOff)
+        {
+            if (Core.TickCount - _backoffUntil < 0)
+            {
+                onReply(null);
+                return;
+            }
+
+            _backingOff = false;
+        }
+
         // Fire and forget. Exceptions are handled inside, so nothing is left unobserved.
         _ = RunAsync(systemPrompt, userLine, onReply);
     }
@@ -61,6 +91,7 @@ public static class BotLlm
     private static async Task RunAsync(string systemPrompt, string userLine, Action<string> onReply)
     {
         string reply = null;
+        string error = null;
 
         // If every slot is busy, drop the request instead of queueing stale chatter.
         // (Players expect an answer within seconds, not minutes.)
@@ -102,7 +133,7 @@ public static class BotLlm
         }
         catch (Exception ex)
         {
-            logger.Warning("LLM request failed: {Message}", ex.Message);
+            error = ex.Message;
         }
         finally
         {
@@ -113,7 +144,47 @@ public static class BotLlm
 
         // Back to the game thread. The callback MUST re-validate everything (is the bot
         // still alive? still near the speaker?) because the world moved on while we waited.
-        Core.LoopContext.Post(() => onReply(cleaned));
+        Core.LoopContext.Post(() =>
+        {
+            if (error != null)
+            {
+                OnRequestFailed(error);
+            }
+            else if (_failedSinceLastReply)
+            {
+                _failedSinceLastReply = false;
+                logger.Information("LLM chat is answering again");
+            }
+
+            onReply(cleaned);
+        });
+    }
+
+    /// <summary>Game thread. Starts a back-off, unless one is already running (requests that
+    /// were in flight when it started fail too, and must not log again).</summary>
+    private static void OnRequestFailed(string error)
+    {
+        _failedSinceLastReply = true;
+
+        if (BotConfig.LlmBackoffSeconds <= 0)
+        {
+            logger.Warning("LLM request failed: {Message}", error);
+            return;
+        }
+
+        if (_backingOff && Core.TickCount - _backoffUntil < 0)
+        {
+            return;
+        }
+
+        _backingOff = true;
+        _backoffUntil = Core.TickCount + BotConfig.LlmBackoffSeconds * 1000L;
+
+        logger.Warning(
+            "LLM request failed: {Message}. Bots use canned lines for {Seconds} s, then try again.",
+            error,
+            BotConfig.LlmBackoffSeconds
+        );
     }
 
     /// <summary>Strip things that break the "I'm a UO player" illusion.</summary>

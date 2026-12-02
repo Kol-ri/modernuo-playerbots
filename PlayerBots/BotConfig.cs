@@ -88,6 +88,11 @@ public static class BotConfig
     /// generates one reply at a time, so keep this low; extra requests are dropped, not queued.</summary>
     public static readonly int LlmMaxConcurrent = Int("llmMaxConcurrent", 2);
 
+    /// <summary>playerBots.llmBackoffSeconds: after a failed request (no server, timeout, HTTP
+    /// error, bad reply) no request is sent for this long and bots use canned lines; one
+    /// warning is logged per back-off. 0 = retry on every message.</summary>
+    public static readonly int LlmBackoffSeconds = Int("llmBackoffSeconds", 300);
+
     // ---- Chat behaviour -----------------------------------------------------------
     /// <summary>playerBots.hearingRange: bots only "hear" speech within this many tiles.</summary>
     public static readonly int HearingRange = Int("hearingRange", 12);
@@ -110,6 +115,34 @@ public static class BotConfig
     /// "Both" are used on every facet listed (towns, mines and forges share coordinates on
     /// Felucca and Trammel). Bot CPU cost depends on the number of bots, not facets.</summary>
     public static readonly string[] Facets = List("facets", "Felucca,Trammel");
+
+    private static Map _defaultFacet;
+
+    /// <summary>The first facet in playerBots.facets that names a map: used wherever a bot,
+    /// spawn point or profile has no usable facet of its own. Felucca only if no listed name
+    /// is a map. Resolved on first use, because the maps do not exist yet when settings are
+    /// read.</summary>
+    public static Map DefaultFacet
+    {
+        get
+        {
+            if (_defaultFacet != null)
+            {
+                return _defaultFacet;
+            }
+
+            foreach (var name in Facets)
+            {
+                if (Map.TryParse(name, null, out var map) && map != null && map != Map.Internal)
+                {
+                    return _defaultFacet = map;
+                }
+            }
+
+            // Not cached: the maps may not be loaded yet, so a later call may still find one.
+            return Map.Felucca;
+        }
+    }
 
     // ---- Jobs: general ------------------------------------------------------------
     /// <summary>playerBots.disabledJobs: jobs never given to new bots, e.g. "socialite".

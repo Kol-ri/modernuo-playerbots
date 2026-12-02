@@ -59,7 +59,15 @@ public class BotProfile
     public int HomeX { get; set; }
     public int HomeY { get; set; }
     public int HomeZ { get; set; }
-    public string HomeMap { get; set; } = "Felucca";
+    private string _homeMap;
+
+    /// <summary>The home facet's name; a profile without one uses BotConfig.DefaultFacet,
+    /// looked up when read because profiles can be built before the maps exist.</summary>
+    public string HomeMap
+    {
+        get => _homeMap ?? BotConfig.DefaultFacet.Name;
+        set => _homeMap = value;
+    }
 
     // ---- Memory (fed to the LLM so conversations feel continuous) ----------------
 

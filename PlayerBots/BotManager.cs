@@ -710,7 +710,7 @@ public static class BotManager
             HomeX = location.X,
             HomeY = location.Y,
             HomeZ = location.Z,
-            HomeMap = map?.Name ?? "Felucca",
+            HomeMap = map?.Name ?? BotConfig.DefaultFacet.Name,
             WantList = { "Sword", "Mace", "Armor", "Spellbook" } // Overwritten below if a template applies
         };
 
@@ -772,6 +772,7 @@ public static class BotManager
                 case "on":
                     {
                         BotConfig.LlmEnabled = true;
+                        BotLlm.ResetBackoff();
                         break;
                     }
                 case "off":
@@ -788,6 +789,12 @@ public static class BotManager
         }
 
         e.Mobile.SendMessage($"Bot LLM chat is {(BotConfig.LlmEnabled ? "on" : "off")} (until restart; default from playerBots.llmEnabled).");
+
+        var backoff = BotLlm.BackoffSecondsLeft;
+        if (BotConfig.LlmEnabled && backoff > 0)
+        {
+            e.Mobile.SendMessage($"The LLM server failed: canned lines for {backoff} more seconds. [BotLlm on retries now.");
+        }
     }
 
     [Usage("GoBot")]

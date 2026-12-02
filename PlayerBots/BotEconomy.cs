@@ -448,7 +448,7 @@ public static class BotEconomy
     // healer (or its home spot), resurrected, re-dressed, and charged a gold fee.
     public static void ReviveAtHealer(PlayerMobile bot, BotProfile profile)
     {
-        var map = bot.Map == null || bot.Map == Map.Internal ? Map.Felucca : bot.Map;
+        var map = bot.Map == null || bot.Map == Map.Internal ? BotConfig.DefaultFacet : bot.Map;
         var home = new Point3D(profile.HomeX, profile.HomeY, profile.HomeZ);
 
         BaseHealer best = null;
