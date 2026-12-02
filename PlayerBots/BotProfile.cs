@@ -77,7 +77,17 @@ public class BotProfile
     }
 }
 
-/// <summary>Reads/writes bots.json. Called only from the game thread.</summary>
+/// <summary>
+/// Reads and writes bots.json. Load and Save run on the game thread. WriteSnapshot runs on the
+/// world-save writer thread and only ever receives an already-serialized string.
+///
+/// A save writes bots.json.tmp, flushes it to disk, then swaps it in with File.Replace,
+/// which keeps the previous file as bots.json.bak: a crash, kill or full disk mid-write can
+/// no longer leave a truncated bots.json (tested atomic on the Unraid shfs mount). If
+/// bots.json cannot be read, Load falls back to bots.json.bak. If neither can be read the
+/// store goes read-only: nothing is written, so a broken file is never overwritten by a
+/// near-empty list of new bots.
+/// </summary>
 public static class BotProfileStore
 {
     private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotProfileStore));
@@ -85,42 +95,201 @@ public static class BotProfileStore
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     private static string FilePath => Path.Combine(AppContext.BaseDirectory, "Data", "PlayerBots", "bots.json");
+    private static string BakPath => FilePath + ".bak";
+    private static string TmpPath => FilePath + ".tmp";
 
-    /// <summary>True if the last Load could not read bots.json (it then returned no profiles).</summary>
+    /// <summary>Where the per-world-save snapshots go (Distribution/Backups/PlayerBots).</summary>
+    public static string SnapshotDir => Path.Combine(AppContext.BaseDirectory, "Backups", "PlayerBots");
+
+    /// <summary>True if the last Load could read neither bots.json nor bots.json.bak.</summary>
     public static bool LoadFailed { get; private set; }
+
+    /// <summary>True when the profiles cannot be trusted; every write is then refused.</summary>
+    public static bool ReadOnly { get; private set; }
+
+    public static string ReadOnlyReason { get; private set; }
+
+    /// <summary>True if neither bots.json nor bots.json.bak exists (a fresh install, or deleted).</summary>
+    public static bool NoFile => !File.Exists(FilePath) && !File.Exists(BakPath);
 
     public static List<BotProfile> Load()
     {
         LoadFailed = false;
+        ReadOnly = false;
+        ReadOnlyReason = null;
 
-        try
+        var exists = File.Exists(FilePath);
+
+        if (exists && TryRead(FilePath, out var profiles))
         {
-            if (!File.Exists(FilePath))
+            return profiles;
+        }
+
+        if (exists)
+        {
+            KeepBrokenCopy();
+        }
+
+        if (File.Exists(BakPath) && TryRead(BakPath, out var previous))
+        {
+            logger.Warning(
+                "PlayerBots: bots.json {State}; loaded the previous version, bots.json.bak ({Count} profiles)",
+                exists ? "could not be read" : "is missing",
+                previous.Count
+            );
+
+            // Put the good copy back as bots.json now; otherwise the next save would make the
+            // broken file the new .bak. (The broken one was kept as .broken-<time> above.)
+            try
             {
-                return new List<BotProfile>();
+                File.Copy(BakPath, TmpPath, true);
+                File.Move(TmpPath, FilePath, true);
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "PlayerBots: could not restore bots.json from bots.json.bak");
             }
 
-            return JsonSerializer.Deserialize<List<BotProfile>>(File.ReadAllText(FilePath), Options)
-                   ?? new List<BotProfile>();
+            return previous;
         }
-        catch (Exception ex)
+
+        if (exists)
         {
             LoadFailed = true;
-            logger.Error(ex, "Could not read {Path}", FilePath);
-            return new List<BotProfile>();
+            EnterReadOnly("bots.json could not be read and there is no readable bots.json.bak");
         }
+
+        return new List<BotProfile>();
+    }
+
+    /// <summary>Stops every write until the next start-up, and says how to recover.</summary>
+    public static void EnterReadOnly(string reason)
+    {
+        ReadOnly = true;
+        ReadOnlyReason = reason;
+        logger.Error(
+            "PlayerBots: READ-ONLY: {Reason}. No bots run and bots.json is not written, so nothing is " +
+            "overwritten. Stop the server, restore Data/PlayerBots/bots.json from a snapshot in " +
+            "Backups/PlayerBots (the one matching the world save you run) or repair it, then start again.",
+            reason
+        );
     }
 
     public static void Save(List<BotProfile> profiles)
     {
+        if (ReadOnly)
+        {
+            logger.Error("PlayerBots: not writing bots.json: read-only ({Reason})", ReadOnlyReason);
+            return;
+        }
+
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(profiles, Options));
+            WriteDurably(TmpPath, Serialize(profiles));
+
+            if (File.Exists(FilePath))
+            {
+                File.Replace(TmpPath, FilePath, BakPath);
+            }
+            else
+            {
+                File.Move(TmpPath, FilePath);
+            }
         }
         catch (Exception ex)
         {
             logger.Error(ex, "Could not write {Path}", FilePath);
+            TryDelete(TmpPath);
+        }
+    }
+
+    public static string Serialize(List<BotProfile> profiles) => JsonSerializer.Serialize(profiles, Options);
+
+    /// <summary>
+    /// Writes one snapshot as Backups/PlayerBots/bots-yyyy-MM-dd-HH-mm-ss.json and keeps only
+    /// the newest <paramref name="keep"/>. Runs on the world-save writer thread: touches files
+    /// only, never game state.
+    /// </summary>
+    public static void WriteSnapshot(string json, DateTime at, int keep)
+    {
+        try
+        {
+            Directory.CreateDirectory(SnapshotDir);
+            var path = Path.Combine(SnapshotDir, $"bots-{at:yyyy-MM-dd-HH-mm-ss}.json");
+            WriteDurably(path + ".tmp", json);
+            File.Move(path + ".tmp", path, true);
+
+            var all = Directory.GetFiles(SnapshotDir, "bots-*.json");
+            Array.Sort(all, StringComparer.Ordinal); // The timestamp in the name sorts oldest first.
+
+            for (var i = 0; i < all.Length - keep; i++)
+            {
+                File.Delete(all[i]);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.Error(ex, "PlayerBots: could not write a profile snapshot in {Dir}", SnapshotDir);
+        }
+    }
+
+    private static bool TryRead(string path, out List<BotProfile> profiles)
+    {
+        try
+        {
+            profiles = JsonSerializer.Deserialize<List<BotProfile>>(File.ReadAllText(path), Options);
+
+            if (profiles != null)
+            {
+                return true;
+            }
+
+            logger.Error("Could not read {Path}: it holds no profile list", path);
+        }
+        catch (Exception ex)
+        {
+            logger.Error(ex, "Could not read {Path}", path);
+        }
+
+        profiles = null;
+        return false;
+    }
+
+    /// <summary>Keeps the unreadable bots.json for inspection; it is never deleted.</summary>
+    private static void KeepBrokenCopy()
+    {
+        var copy = $"{FilePath}.broken-{DateTime.Now:yyyy-MM-dd-HH-mm-ss}";
+
+        try
+        {
+            File.Copy(FilePath, copy, true);
+            logger.Error("PlayerBots: the unreadable bots.json was copied to {Copy}", copy);
+        }
+        catch (Exception ex)
+        {
+            logger.Error(ex, "PlayerBots: could not copy the unreadable bots.json to {Copy}", copy);
+        }
+    }
+
+    /// <summary>Writes and flushes to disk before the caller renames the file into place.</summary>
+    private static void WriteDurably(string path, string text)
+    {
+        using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+        fs.Write(bytes, 0, bytes.Length);
+        fs.Flush(true);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch
+        {
+            // Best effort: a stale .tmp is overwritten by the next save.
         }
     }
 }

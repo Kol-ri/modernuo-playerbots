@@ -92,7 +92,7 @@ Written to `Distribution/Data/PlayerBots/` (next to `ModernUO.dll`):
 
 | File | Holds | Written by |
 |---|---|---|
-| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, whenever bots are created, deleted or change |
+| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, whenever bots are created, deleted or change (safely, with `bots.json.bak`; see "Keeping bots.json safe") |
 | `spawnpoints.json` | Where new bots may appear | `[BotAddSpawn`, `[BotAddTownSpawns`, `[BotResetFacet`, `[BotRetireFacet` |
 | `waypoints.json` | Places bots go to work | `[BotAddWaypoint`, `[BotAutoWaypoints`, `[BotCheckWaypoints fix`, ... |
 
@@ -111,6 +111,30 @@ Nothing is deleted if `bots.json` was not loaded, has no profiles, or there are 
 many orphans as bots (that means a broken or replaced `bots.json`), and an orphan that owns
 a house is always kept (deleting it would leave the house without an owner). A deletion,
 like any change, only lasts once the world has been saved.
+
+#### Keeping bots.json safe
+
+- **Safe writes.** `bots.json` is written to `bots.json.tmp`, flushed to disk and swapped in
+  with one rename, keeping the previous version as `bots.json.bak`. A crash, a kill or a
+  full disk during a write can no longer leave a half-written `bots.json` (the swap was
+  tested atomic on an Unraid `/mnt/user` share mapped into Docker).
+- **Snapshots with every world save.** Each world save also writes the profiles as they are
+  at that moment to `Distribution/Backups/PlayerBots/bots-<date-time>.json` (written after
+  the save, off the game loop), keeping the newest `playerBots.profileBackups` (default
+  20). Profiles and bodies can then be restored from the same point in time.
+- **Falling back.** If `bots.json` cannot be read at start-up, it is copied to
+  `bots.json.broken-<date-time>`, `bots.json.bak` is loaded instead and put back as
+  `bots.json`, and a warning is logged.
+- **Read-only mode.** If neither can be read, or both are missing while bot bodies exist in
+  the world, PlayerBots starts read-only: no bots run, nothing creates bots (auto-populate
+  is skipped and `[BotCreate`, `[BotPopulate`, `[BotDelete`, `[BotDeleteFacet`,
+  `[BotRetireFacet` and `[BotResetFacet` are refused), no profile file or snapshot is
+  written, and the log says why. Nothing is overwritten. Otherwise new bots would be written
+  over the profiles that could not be read, and those would be lost.
+
+To recover: stop the server, copy the snapshot taken with the world save you are running
+(or the one you restore) to `Data/PlayerBots/bots.json`, and start it. Edit `bots.json` only
+while the server is stopped, and keep a copy: one JSON mistake makes the file unreadable.
 
 ## Configuration
 
@@ -138,6 +162,7 @@ holds what you override.
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
 | `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see "Job stats") up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
 | `removeOrphans` | `false` | At start-up, delete orphan bot bodies (bodies with no profile, see "Data files") instead of only logging them. Orphans that own a house are kept. |
+| `profileBackups` | `20` | Profile snapshots kept in `Backups/PlayerBots`, one written with every world save (see "Keeping bots.json safe"). 0 = off. |
 | `pauseWhenEmpty` | `true` | Bots freeze while no player is online. |
 | `thinkIntervalMs` | `400` | How often each bot thinks. |
 | `idleThinkMultiplier` | `10` | With no player within `playerNearbyRange`, think this many times less often. 0 = off. |

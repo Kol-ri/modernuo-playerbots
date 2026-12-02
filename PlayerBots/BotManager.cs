@@ -133,7 +133,20 @@ public static class BotManager
         Timer.StartTimer(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), CountPlayers);
 
         Profiles.AddRange(BotProfileStore.Load());
-        ProfilesLoaded = !BotProfileStore.LoadFailed;
+
+        // No bots.json and no .bak, yet bot bodies stand in the world: the file was lost, not
+        // never made. Writing a new one would bury those bots for good.
+        if (Profiles.Count == 0 && !BotProfileStore.ReadOnly && BotProfileStore.NoFile)
+        {
+            var bodies = BotOrphans.Find().Count;
+
+            if (bodies > 0)
+            {
+                BotProfileStore.EnterReadOnly($"bots.json and bots.json.bak are missing, but {bodies} bot bodies exist");
+            }
+        }
+
+        ProfilesLoaded = !BotProfileStore.LoadFailed && !BotProfileStore.ReadOnly;
 
         var stagger = 0;
 
@@ -179,7 +192,11 @@ public static class BotManager
         }
 
         // The reverse case: bodies whose profile is gone (stale profiles were dropped above).
-        BotOrphans.CheckAtStartup();
+        // In read-only mode every bot body would be listed; the read-only error says it all.
+        if (!BotProfileStore.ReadOnly)
+        {
+            BotOrphans.CheckAtStartup();
+        }
 
         // Hook player speech. This fires for client chat only; bot Say() does not trigger it,
         // so bots will not talk to each other unless you add that explicitly (see OnSpeech).
@@ -203,11 +220,31 @@ public static class BotManager
             logger.Information("PlayerBots: {Dormant} bots left dormant (playerBots.maxActive = {Cap})", dormant, BotConfig.MaxActiveBots);
         }
 
-        // Optional: keep the population at BotConfig.AutoPopulateTarget (0 = off).
-        if (BotConfig.AutoPopulateTarget > 0)
+        // Optional: keep the population at BotConfig.AutoPopulateTarget (0 = off). Never while
+        // read-only: new bots would be written over the profiles that could not be read.
+        if (BotProfileStore.ReadOnly)
+        {
+            logger.Error("PlayerBots: read-only, so no bots were created (auto-populate skipped)");
+        }
+        else if (BotConfig.AutoPopulateTarget > 0)
         {
             BotPopulator.TopUp();
         }
+    }
+
+    /// <summary>
+    /// For commands that create, delete or move bots: true (and tells <paramref name="from"/>)
+    /// while the profile store is read-only, because the change could not be saved.
+    /// </summary>
+    internal static bool RefuseWhileReadOnly(Mobile from)
+    {
+        if (!BotProfileStore.ReadOnly)
+        {
+            return false;
+        }
+
+        from.SendMessage(33, $"PlayerBots is read-only: {BotProfileStore.ReadOnlyReason}. See the server log.");
+        return true;
     }
 
     private static void StartBrain(BotProfile profile, int staggerMs)
@@ -262,6 +299,11 @@ public static class BotManager
     [Description("Creates a player bot at your location. Jobs: socialite, crafter, miner, adventurer, mage, merchant, builder. Default: the first job not in playerBots.disabledJobs.")]
     private static void BotCreate_OnCommand(CommandEventArgs e)
     {
+        if (RefuseWhileReadOnly(e.Mobile))
+        {
+            return;
+        }
+
         var gm = e.Mobile;
 
         if (e.Length < 1)
@@ -284,13 +326,18 @@ public static class BotManager
         var profile = SpawnBot(name, job, gm.Map, gm.Location, Utility.RandomBool(), BotPopulator.FindJob(job));
         SaveProfiles();
 
-        gm.SendMessage($"Created bot {name} ({job}). Edit Data/PlayerBots/bots.json to customise their persona.");
+        gm.SendMessage($"Created bot {name} ({job}). To customise its persona, edit Data/PlayerBots/bots.json while the server is stopped (keep a copy: a JSON mistake makes the file unreadable).");
     }
 
     [Usage("BotPopulate <count> [here [radius]]")]
     [Description("Creates many bots at once, spread over the spawn points (or around you with 'here').")]
     private static void BotPopulate_OnCommand(CommandEventArgs e)
     {
+        if (RefuseWhileReadOnly(e.Mobile))
+        {
+            return;
+        }
+
         var gm = e.Mobile;
 
         if (e.Length < 1 || e.GetInt32(0) < 1)
@@ -354,6 +401,9 @@ public static class BotManager
 
     internal static int ProfileCount => Profiles.Count;
 
+    /// <summary>The profiles as bots.json text. Game thread only.</summary>
+    internal static string SerializeProfiles() => BotProfileStore.Serialize(Profiles);
+
     /// <summary>The body serials that have a bot profile, dormant bots included.</summary>
     internal static HashSet<uint> ProfileSerials()
     {
@@ -373,6 +423,11 @@ public static class BotManager
     [Description("For when a facet's map is replaced: deletes the bots living there, removes that facet's waypoints and spawn points, and limits 'Both' entries to the other facets.")]
     private static void BotRetireFacet_OnCommand(CommandEventArgs e)
     {
+        if (RefuseWhileReadOnly(e.Mobile))
+        {
+            return;
+        }
+
         if (e.Length < 1)
         {
             e.Mobile.SendMessage("Usage: [BotRetireFacet <facet>   e.g. [BotRetireFacet Felucca");
@@ -472,6 +527,11 @@ public static class BotManager
     [Description("For a facet whose map was replaced: rebuilds its waypoints and spawn points from the new map and moves its bots to the new towns. Bots are kept.")]
     private static void BotResetFacet_OnCommand(CommandEventArgs e)
     {
+        if (RefuseWhileReadOnly(e.Mobile))
+        {
+            return;
+        }
+
         var from = e.Mobile;
 
         if (e.Length < 1)
@@ -779,6 +839,11 @@ public static class BotManager
     [Description("Deletes a bot and its body.")]
     private static void BotDelete_OnCommand(CommandEventArgs e)
     {
+        if (RefuseWhileReadOnly(e.Mobile))
+        {
+            return;
+        }
+
         if (e.Length < 1)
         {
             e.Mobile.SendMessage("Usage: [BotDelete <name>");
@@ -810,6 +875,11 @@ public static class BotManager
     [Description("Deletes every bot (active and dormant) standing on your current facet. Waypoints and spawn points are kept. Without 'confirm' it only counts them.")]
     private static void BotDeleteFacet_OnCommand(CommandEventArgs e)
     {
+        if (RefuseWhileReadOnly(e.Mobile))
+        {
+            return;
+        }
+
         var from = e.Mobile;
         var map = from.Map;
 
