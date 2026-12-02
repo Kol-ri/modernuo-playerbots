@@ -139,7 +139,7 @@ Written to `Distribution/Data/PlayerBots/` (next to `ModernUO.dll`):
 
 | File | Holds | Written by |
 |---|---|---|
-| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, whenever bots are created, deleted or change (safely, with `bots.json.bak`; see "Keeping bots.json safe") |
+| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, whenever bots are created, deleted or moved, with every world save and at shutdown (safely, with `bots.json.bak`; see "Keeping bots.json safe") |
 | `spawnpoints.json` | Where new bots may appear | `[BotAddSpawn`, `[BotAddTownSpawns`, `[BotResetFacet`, `[BotRetireFacet` |
 | `waypoints.json` | Places bots go to work | `[BotAddWaypoint`, `[BotAutoWaypoints`, `[BotCheckWaypoints fix`, ... |
 
@@ -178,10 +178,12 @@ like any change, only lasts once the world has been saved.
   the file system's rename being atomic, as it is on local disks; on a network or union
   file system (an NFS/SMB share, a FUSE or pooled-disk mount mapped into a container),
   check that it is before trusting it.
-- **Snapshots with every world save.** Each world save also writes the profiles as they are
-  at that moment to `Distribution/Backups/PlayerBots/bots-<date-time>.json` (written after
-  the save, off the game loop), keeping the newest `playerBots.profileBackups` (default
-  20). Profiles and bodies can then be restored from the same point in time.
+- **Saved with every world save.** Each world save writes the profiles as they are at that
+  moment to `bots.json` and, unless `playerBots.profileBackups` is 0, to
+  `Distribution/Backups/PlayerBots/bots-<date-time>.json`, keeping the newest
+  `playerBots.profileBackups` (default 20). Both are written after the save, off the game
+  loop, so profiles and bodies can be restored from the same point in time. A normal
+  shutdown writes `bots.json` once more.
 - **Falling back.** If `bots.json` cannot be read at start-up, it is copied to
   `bots.json.broken-<date-time>`, `bots.json.bak` is loaded instead and put back as
   `bots.json`, and a warning is logged.

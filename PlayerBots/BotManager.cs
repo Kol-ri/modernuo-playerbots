@@ -403,6 +403,8 @@ public static class BotManager
 
     public static void SaveProfiles() => BotProfileStore.Save(Profiles);
 
+    internal static void SaveProfilesAtShutdown() => BotProfileStore.SaveAtShutdown(Profiles);
+
     /// <summary>True once bots.json was read at start-up. False while PlayerBots is disabled
     /// or if the file could not be read: then no body can be judged an orphan.</summary>
     internal static bool ProfilesLoaded { get; private set; }
