@@ -599,25 +599,7 @@ public static class BotJobs
                 return;
             }
 
-            plan.Enqueue(BotStep.Do("buying a house deed", b =>
-            {
-                var cost = BotConfig.HouseDeedCost;
-                var inPack = BotEconomy.PackGold(b);
-
-                // Pack first, bank for the rest - same order the player vendor code uses.
-                var fromPack = Math.Min(inPack, cost);
-                var ok = fromPack == 0 || b.Backpack.ConsumeTotal(typeof(Gold), fromPack);
-
-                if (ok && cost - fromPack > 0)
-                {
-                    ok = Banker.Withdraw(b, cost - fromPack) && b.Backpack.ConsumeTotal(typeof(Gold), cost - fromPack);
-                }
-
-                if (ok)
-                {
-                    b.AddToBackpack(new SmallBrickHouseDeed());
-                }
-            }));
+            plan.Enqueue(BotStep.Do("buying a house deed", b => BotEconomy.TryBuyHouseDeed(b, BotConfig.HouseDeedCost)));
 
             return;
         }

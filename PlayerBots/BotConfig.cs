@@ -220,6 +220,19 @@ public static class BotConfig
     /// <summary>playerBots.houseDeedCost: what a builder pays for a house deed.</summary>
     public static readonly int HouseDeedCost = Int("houseDeedCost", 45000);
 
+    // ---- Buying from player vendors -----------------------------------------------
+    /// <summary>playerBots.vendorPriceMultiplier: a bot skips a player-vendor listing that costs
+    /// more than this many times what an NPC shop charges for the same item (times its amount).</summary>
+    public static readonly double VendorPriceMultiplier = Double("vendorPriceMultiplier", 3.0);
+
+    /// <summary>playerBots.vendorFlatPriceCap: the most a bot pays for one listing of an item that
+    /// no NPC shop sells, so it has no NPC price to compare against.</summary>
+    public static readonly int VendorFlatPriceCap = Int("vendorFlatPriceCap", 500);
+
+    /// <summary>playerBots.vendorSpendPerHour: the most gold one bot spends at player vendors in an
+    /// hour. A listing over it is never bought. 0 = no limit.</summary>
+    public static readonly int VendorSpendPerHour = Int("vendorSpendPerHour", 2000);
+
     // ---- Death --------------------------------------------------------------------
     /// <summary>playerBots.reviveDelaySeconds: time spent as a ghost.</summary>
     public static readonly int ReviveDelaySeconds = Int("reviveDelaySeconds", 30);

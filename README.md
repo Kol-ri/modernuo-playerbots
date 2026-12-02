@@ -295,6 +295,9 @@ holds what you override.
 | `crafterIngotsWanted` | `100` | Ingots a crafter buys at once. |
 | `mageReagentsWanted` | `20` | Of each of the eight reagents a mage keeps; it restocks at an NPC shop when any falls below a quarter of this. 0 = never buys. |
 | `houseDeedCost` | `45000` | What a builder pays for a house deed. |
+| `vendorPriceMultiplier` | `3` | Bots skip a player-vendor listing that costs more than this many times what an NPC shop charges for the same item (times its amount). NPC prices come from the shard's own shop lists. |
+| `vendorFlatPriceCap` | `500` | The most a bot pays for one player-vendor listing of an item that no NPC shop sells. |
+| `vendorSpendPerHour` | `2000` | The most gold one bot spends at player vendors in an hour; a listing over it is never bought. `0` = no limit. |
 | `reviveDelaySeconds` | `30` | Time spent as a ghost before resurrection (see "Death"). |
 | `reviveGoldLossPercent` | `10` | Fee taken from pack gold on resurrection. |
 

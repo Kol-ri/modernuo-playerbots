@@ -46,6 +46,9 @@ public static class BotEconomy
             return false;
         }
 
+        var now = Core.TickCount;
+        var budget = profile.SpendLeftThisHour(now, BotConfig.VendorSpendPerHour);
+
         // Snapshot first so we never modify the vendor's pack while enumerating it.
         var candidates = new List<VendorItem>();
 
@@ -64,7 +67,7 @@ public static class BotEconomy
                 continue;
             }
 
-            if (vi.Price > profile.MaxPricePerItem || !WantsItem(profile, vi.Item))
+            if (!IsGoodBuy(profile, vi.Item, vi.Price, budget))
             {
                 continue;
             }
@@ -79,38 +82,72 @@ public static class BotEconomy
 
         // Pick one at random. Replace with scoring (cheapest, best quality, ...) if you like.
         var chosen = candidates[Utility.Random(candidates.Count)];
+        var price = chosen.Price;
 
-        var gold = bot.Backpack.GetAmount(typeof(Gold)) + Banker.GetBalance(bot);
+        var gold = (long)PackGold(bot) + Banker.GetBalance(bot);
 
-        if (gold < chosen.Price || gold - chosen.Price < profile.GoldReserve / 4)
+        if (gold < price || gold - price < profile.GoldReserve / 4)
         {
             return false; // Can't afford it, or it would leave the bot broke.
         }
 
-        if (!bot.PlaceInBackpack(chosen.Item))
+        if (!bot.Backpack.CheckHold(bot, chosen.Item, false, true))
         {
             return false; // Pack full.
         }
 
-        // Pay: pack gold first, then bank, exactly like the gump.
-        var left = chosen.Price;
-        left -= bot.Backpack.ConsumeUpTo(typeof(Gold), left);
-
-        if (left > 0)
+        // Pay before taking the item, so a failed payment leaves it on the vendor.
+        if (!TryPay(bot, price))
         {
-            Banker.Withdraw(bot, left);
+            return false;
         }
 
-        vendor.HoldGold += chosen.Price; // The vendor holds the owner's takings.
+        if (!bot.PlaceInBackpack(chosen.Item))
+        {
+            Refund(bot, price);
+            return false;
+        }
 
-        profile.Remember($"Bought {chosen.Item.GetType().Name} for {chosen.Price}gp from {vendor.Name}'s shop.");
+        vendor.HoldGold += price; // The vendor holds the owner's takings.
+        profile.RecordSpend(now, price);
+
+        profile.Remember($"Bought {chosen.Item.GetType().Name} for {price}gp from {vendor.Name}'s shop.");
         return true;
     }
 
-    /// <summary>Does this bot want this item? Edit to taste.</summary>
-    private static bool WantsItem(BotProfile profile, Item item)
+    /// <summary>
+    /// Would this bot buy <paramref name="item"/> at <paramref name="price"/>? It must be on the
+    /// want list, within the bot's own price limit and this hour's spending
+    /// (<paramref name="budgetLeft"/>), and not dearer than <see cref="FairPriceCap(Item)"/>.
+    /// </summary>
+    public static bool IsGoodBuy(BotProfile profile, Item item, int price, int budgetLeft) =>
+        item != null && price > 0 && price <= profile.MaxPricePerItem && price <= budgetLeft &&
+        price <= FairPriceCap(item) && WantsItem(profile, item);
+
+    /// <summary>The most a bot pays for this listing, using the playerBots.vendor* settings.</summary>
+    public static long FairPriceCap(Item item) =>
+        FairPriceCap(item, BotConfig.VendorPriceMultiplier, BotConfig.VendorFlatPriceCap);
+
+    /// <summary>
+    /// <paramref name="multiplier"/> times the NPC shop price of the whole listing (unit price
+    /// times amount), or <paramref name="flatCap"/> for an item no NPC shop sells.
+    /// </summary>
+    public static long FairPriceCap(Item item, double multiplier, int flatCap)
     {
-        if (profile.WantList.Count == 0)
+        if (!BotPrices.TryGetNpcPrice(item.GetType(), out var unitPrice))
+        {
+            return flatCap;
+        }
+
+        var cap = unitPrice * (double)Math.Max(1, item.Amount) * multiplier;
+        return cap >= long.MaxValue ? long.MaxValue : (long)cap;
+    }
+
+    /// <summary>Does this bot want this item? Each want-list entry must match whole words of the
+    /// item's type name (see <see cref="MatchesWholeWords"/>).</summary>
+    public static bool WantsItem(BotProfile profile, Item item)
+    {
+        if (profile.WantList == null || profile.WantList.Count == 0)
         {
             return false; // No wants = window shopper only.
         }
@@ -119,13 +156,139 @@ public static class BotEconomy
 
         foreach (var want in profile.WantList)
         {
-            if (typeName.Contains(want, StringComparison.OrdinalIgnoreCase))
+            if (MatchesWholeWords(typeName, want))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// True if <paramref name="want"/> appears in <paramref name="typeName"/> as one or more whole
+    /// words, ignoring case. Words are split the way type names are written: "WideBrimHat" is
+    /// Wide + Brim + Hat, "GMRobe" is GM + Robe. So "Hat" matches WideBrimHat but not Hatchet,
+    /// and "PlateChest" matches PlateChest.
+    /// </summary>
+    public static bool MatchesWholeWords(string typeName, string want)
+    {
+        if (string.IsNullOrEmpty(typeName) || string.IsNullOrWhiteSpace(want))
+        {
+            return false;
+        }
+
+        var wanted = want.AsSpan().Trim();
+        var name = typeName.AsSpan();
+        var from = 0;
+
+        while (from <= name.Length - wanted.Length)
+        {
+            var at = name[from..].IndexOf(wanted, StringComparison.OrdinalIgnoreCase);
+
+            if (at < 0)
+            {
+                return false;
+            }
+
+            at += from;
+
+            if (IsWordStart(name, at) && IsWordStart(name, at + wanted.Length))
+            {
+                return true;
+            }
+
+            from = at + 1;
+        }
+
+        return false;
+    }
+
+    /// <summary>Does a new word begin at <paramref name="i"/>? The start and end of the name count.</summary>
+    private static bool IsWordStart(ReadOnlySpan<char> name, int i)
+    {
+        if (i <= 0 || i >= name.Length)
+        {
+            return true;
+        }
+
+        var prev = name[i - 1];
+        var cur = name[i];
+
+        if (prev == '_' || cur == '_' || char.IsDigit(prev) != char.IsDigit(cur))
+        {
+            return true;
+        }
+
+        if (!char.IsUpper(cur))
+        {
+            return false;
+        }
+
+        // "brimHat": a capital after a small letter. In a run of capitals ("GMRobe"), the last
+        // capital starts the next word when a small letter follows it.
+        return char.IsLower(prev) || i + 1 < name.Length && char.IsLower(name[i + 1]);
+    }
+
+    // ---- PAYING -----------------------------------------------------------------------
+    //
+    // Pack gold first, then the bank - the order the player-vendor gump uses. Banker.Withdraw
+    // takes gold from the bank (account gold, bank-box gold, then cheques) and puts nothing in
+    // the pack, so only the pack's share is taken from the pack.
+
+    /// <summary>Takes <paramref name="amount"/> from the bot's pack and bank. All or nothing:
+    /// false leaves the bot's gold as it was.</summary>
+    public static bool TryPay(PlayerMobile bot, int amount)
+    {
+        if (amount <= 0)
+        {
+            return true;
+        }
+
+        var pack = bot.Backpack;
+
+        if (pack == null)
+        {
+            return false;
+        }
+
+        var fromPack = Math.Min(pack.GetAmount(typeof(Gold)), amount);
+        var fromBank = amount - fromPack;
+
+        // The bank part first: Withdraw is all or nothing, so a refusal has taken nothing.
+        if (fromBank > 0 && !Banker.Withdraw(bot, fromBank))
+        {
+            return false;
+        }
+
+        if (fromPack > 0 && !pack.ConsumeTotal(typeof(Gold), fromPack))
+        {
+            Refund(bot, fromBank);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Gives back gold taken by <see cref="TryPay"/>: to the bank, else the pack.</summary>
+    public static void Refund(PlayerMobile bot, int amount)
+    {
+        if (amount > 0 && !Banker.Deposit(bot, amount))
+        {
+            GiveGold(bot, amount);
+        }
+    }
+
+    /// <summary>A builder buys a house deed for <paramref name="cost"/>. Returns true if it did.</summary>
+    public static bool TryBuyHouseDeed(PlayerMobile bot, int cost)
+    {
+        if (bot.Backpack == null || (long)PackGold(bot) + Banker.GetBalance(bot) < cost || !TryPay(bot, cost))
+        {
+            return false;
+        }
+
+        bot.AddToBackpack(new SmallBrickHouseDeed());
+        return true;
     }
 
     // ---- 2. NPC VENDORS ---------------------------------------------------------------

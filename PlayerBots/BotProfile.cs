@@ -49,7 +49,8 @@ public class BotProfile
     public int GoldReserve { get; set; } = 500;
 
     /// <summary>Item type names the bot is happy to buy from player vendors
-    /// (matched against the item's type name, e.g. "PlateChest", "Spellbook").</summary>
+    /// (whole words of the item's type name, e.g. "PlateChest", "Spellbook"; "Hat" matches
+    /// WideBrimHat but not Hatchet).</summary>
     public List<string> WantList { get; set; } = new();
 
     /// <summary>The most a bot will pay for any one item from a player vendor.</summary>
@@ -82,6 +83,47 @@ public class BotProfile
         {
             Memory.RemoveAt(0);
         }
+    }
+
+    // ---- Player-vendor spending (not saved: a restart starts a fresh hour) -------
+
+    private const long SpendWindowMs = 60 * 60 * 1000L;
+
+    // Fields, not properties, so bots.json never stores them. _spendWindowStart is a
+    // Core.TickCount set by the first purchase of a window; it is meaningful only while
+    // _spentThisWindow is above zero.
+    private long _spendWindowStart;
+    private int _spentThisWindow;
+
+    private bool SpendWindowOver(long now) => _spentThisWindow == 0 || now - _spendWindowStart >= SpendWindowMs;
+
+    /// <summary>Gold this bot may still spend at player vendors this hour; int.MaxValue when
+    /// <paramref name="perHour"/> is 0 (no limit).</summary>
+    public int SpendLeftThisHour(long now, int perHour)
+    {
+        if (perHour <= 0)
+        {
+            return int.MaxValue;
+        }
+
+        return SpendWindowOver(now) ? perHour : Math.Max(0, perHour - _spentThisWindow);
+    }
+
+    /// <summary>Counts a player-vendor purchase against this hour's limit.</summary>
+    public void RecordSpend(long now, int amount)
+    {
+        if (amount <= 0)
+        {
+            return;
+        }
+
+        if (SpendWindowOver(now))
+        {
+            _spendWindowStart = now;
+            _spentThisWindow = 0;
+        }
+
+        _spentThisWindow = (int)Math.Min(int.MaxValue, (long)_spentThisWindow + amount);
     }
 }
 
