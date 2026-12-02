@@ -528,6 +528,10 @@ once per kind of creature and master, and every gain is logged.
 - **A revived bot does not go back for its corpse.** What was in its pack (gold, ore,
   crafted goods) stays on the corpse for anyone to loot until the corpse decays.
 
+## Security
+
+Report vulnerabilities privately, never in a public issue: see [`SECURITY.md`](SECURITY.md).
+
 ## License
 
 Copyright (C) 2026 Kolri
