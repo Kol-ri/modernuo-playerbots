@@ -6,6 +6,20 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+- Bots pay sensible prices at player vendors. A listing is skipped when it costs more than
+  `playerBots.vendorPriceMultiplier` (default 3) times what an NPC shop charges for that item
+  and amount, or more than `playerBots.vendorFlatPriceCap` (default 500) for an item no NPC
+  shop sells. NPC prices come from the shard's own shop lists, read once at start-up (logged
+  as "NPC prices for N item types"). Each bot spends at most `playerBots.vendorSpendPerHour`
+  (default 2000, 0 = no limit) at player vendors in an hour.
+- Want-list entries match whole words of an item's type name: "Hat" matches WideBrimHat but
+  not Hatchet, and "Sword" no longer matches Longsword or Broadsword (add those to a bot's
+  want list to keep buying them). An empty entry matches nothing.
+- Payments that use both pack and bank gold are correct: a builder whose gold was partly in
+  the bank could lose gold without getting a house deed, and a player-vendor purchase is now
+  paid before the item moves, so a failed payment leaves it on the vendor. Account gold, bank
+  gold and bank cheques are all handled.
+
 ## v1.4.0 (2026-12-02)
 
 - LLM back-off: when the LLM server fails (not running, timeout, HTTP error, bad reply),

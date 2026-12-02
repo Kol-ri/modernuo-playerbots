@@ -205,6 +205,9 @@ public static class BotManager
         logger.Information("PlayerBots {Version} loaded", BotVersion.Version);
         logger.Information("PlayerBots: {Count} bots started", Brains.Count);
 
+        // Now rather than on the first shopping trip, so the cost and the count are at start-up.
+        BotPrices.Build();
+
         if (BotConfig.RaiseStatsOnStartup)
         {
             logger.Information("PlayerBots: raised stats of {Count} bots to their job's range", statsRaised);
