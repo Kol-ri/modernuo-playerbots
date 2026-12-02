@@ -6,6 +6,8 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+## v1.4.3 (2026-12-02)
+
 - `SECURITY.md`: report vulnerabilities privately through the repository's Security tab;
   only the latest release gets fixes. Linked from the README.
 

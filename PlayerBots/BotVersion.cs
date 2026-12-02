@@ -10,5 +10,5 @@ namespace Server.PlayerBots;
 
 public static class BotVersion
 {
-    public const string Version = "1.4.2";
+    public const string Version = "1.4.3";
 }
