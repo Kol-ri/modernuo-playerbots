@@ -13,6 +13,12 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
   deleting bots): start-up logs them, and deletes them with the new setting
   `playerBots.removeOrphans` (default off). `[BotOrphans` lists them, `[BotOrphans delete`
   removes them. Never deleted when `bots.json` looks broken, or when the orphan owns a house.
+- `bots.json` is kept safe: written through a temporary file and swapped in atomically,
+  keeping `bots.json.bak`; start-up falls back to `.bak` if `bots.json` cannot be read; if
+  neither can be read (or both are missing while bot bodies exist) PlayerBots starts
+  read-only instead of auto-populating over the lost profiles. Each world save also writes a
+  profile snapshot to `Backups/PlayerBots`, keeping the newest `playerBots.profileBackups`
+  (default 20), so profiles and bodies can be restored from the same save.
 
 ## v1.2.0 (2026-12-01)
 

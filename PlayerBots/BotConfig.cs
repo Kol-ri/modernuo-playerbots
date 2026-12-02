@@ -126,6 +126,11 @@ public static class BotConfig
     /// house are never deleted automatically.</summary>
     public static readonly bool RemoveOrphans = Bool("removeOrphans", false);
 
+    /// <summary>playerBots.profileBackups: at every world save, write a timestamped copy of the
+    /// bot profiles to Backups/PlayerBots and keep this many; restore the one matching the
+    /// world save you roll back to. 0 = off.</summary>
+    public static readonly int ProfileBackups = Int("profileBackups", 20);
+
     /// <summary>playerBots.pauseWhenEmpty: bots freeze while no real player is online (saves
     /// CPU, stops the economy drifting unwatched) and resume when someone logs in.</summary>
     public static readonly bool PauseWhenEmpty = Bool("pauseWhenEmpty", true);
