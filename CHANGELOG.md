@@ -6,6 +6,8 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+## v1.3.0 (2026-12-02)
+
 - The module version is in the code (`PlayerBots/BotVersion.cs`), logged at start-up as
   "PlayerBots X.Y.Z loaded" and shown in the `[BotList` header. This changelog and a
   release procedure (`CLAUDE.md`) were added.
