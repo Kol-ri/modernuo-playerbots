@@ -6,6 +6,8 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+## v1.4.1 (2026-12-02)
+
 - Bots pay sensible prices at player vendors. A listing is skipped when it costs more than
   `playerBots.vendorPriceMultiplier` (default 3) times what an NPC shop charges for that item
   and amount, or more than `playerBots.vendorFlatPriceCap` (default 500) for an item no NPC
