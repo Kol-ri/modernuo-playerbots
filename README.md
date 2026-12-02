@@ -21,14 +21,60 @@ lets it take a bot's think tick, see player speech first, drive a bot with
 
 ## Requirements
 
-- A ModernUO source checkout (3.10.x) and the .NET SDK it targets. ModernUO compiles
-  content into `UOContent.dll`; it does not load scripts at start-up, so every change
-  needs a rebuild and a restart.
+- A ModernUO source checkout and the .NET SDK it targets. Tested with:
+  - ModernUO 0.15.6 (tag `0.15.6.292`, 2026-11-21);
+  - ModernUO upstream `main` at commit `bc2c0544797d` (2026-12-01);
+  - .NET SDK 11.0.100 (ModernUO targets `net11.0`).
+
+  It runs wherever ModernUO runs (Windows, macOS, Linux): it is plain C# with no
+  platform-specific code. It has been tested on Linux, in Docker. Reports from Windows and
+  macOS users are welcome.
+
+  Clone ModernUO with its full history (not `--depth 1`): its build computes the version
+  from git history and fails on a shallow clone. ModernUO compiles content into
+  `UOContent.dll`; it does not load scripts at start-up, so every change needs a rebuild
+  and a restart.
 - Optional: [KoboldCpp](https://github.com/LostRuins/koboldcpp), or any server with an
   OpenAI-compatible `/v1/chat/completions` endpoint, for LLM chat. Without it, bots
   answer with canned lines.
-- Bots only work where there are spawn points and waypoints. `[BotAutoWaypoints` and
+- Bots only work where there are spawn points and waypoints, and none are built in (town
+  coordinates differ between eras and custom maps). `[BotAutoWaypoints` and
   `[BotAddTownSpawns` create a starting set from the world (see "First run").
+
+## Quick start
+
+From the root of a ModernUO checkout, with the server stopped:
+
+```sh
+git submodule add -b main https://github.com/Kol-ri/modernuo-playerbots Projects/UOContent/Custom/PlayerBots
+git apply Projects/UOContent/Custom/PlayerBots/patches/modernuo-bot-death.patch
+git apply Projects/UOContent/Custom/PlayerBots/patches/modernuo-party-invite.patch
+dotnet build Projects/Application/Application.csproj -c Release
+cd Distribution && dotnet ModernUO.dll
+```
+
+The log shows `PlayerBots X.Y.Z loaded` and `PlayerBots: add-on PlayerBots.Parties loaded`.
+Then, in game with an Owner account (the one ModernUO offers to create at first start):
+
+1. **A new ModernUO world is empty**: no NPCs, no forges. Bots find their towns, vendors,
+   forges and mines from what is in the world, so on a new shard generate it first (skip
+   this on a shard that already has its world):
+   - `[Decorate`;
+   - `[GenerateSpawners Data/Spawns/shared/**/*.json`, plus the spawner folder for your
+     expansion: `Data/Spawns/post-uoml/**/*.json` or `Data/Spawns/uoml/**/*.json` (see
+     ModernUO's documentation for which one fits your era).
+2. `[BotAutoWaypoints`: waypoints on every facet in `playerBots.facets` (default Felucca
+   and Trammel).
+3. `[BotAddTownSpawns`: spawn points at every town on the facet you stand on. Run it once
+   on each facet in `playerBots.facets`.
+4. `[BotPopulate 10`: ten bots spread over those spawn points.
+
+Bots freeze while no player is online (`playerBots.pauseWhenEmpty`). A bot whose job finds
+nothing near its home (no mine, no reagent vendor) logs a warning naming what is missing.
+
+No LLM server is needed: without one, bots answer with canned lines (see `llmEnabled` and
+`llmBackoffSeconds` under "Configuration"). The rest of this page covers each step in more
+detail.
 
 ## Install
 
@@ -77,7 +123,8 @@ The start-up log then shows `PlayerBots: add-on PlayerBots.Parties loaded`.
 
 ### First run
 
-1. Log in with a GameMaster (or higher) account.
+1. Log in with a GameMaster (or higher) account. On a new shard, generate the world first
+   (see "Quick start", step 1): `[BotAutoWaypoints` builds from the NPCs and forges in it.
 2. `[BotAutoWaypoints` (Administrator) creates Hangout, Forge, Mine and Dungeon waypoints
    on every facet in `playerBots.facets`.
 3. On each facet, `[BotAddTownSpawns` adds a spawn point at every town.
@@ -127,8 +174,10 @@ like any change, only lasts once the world has been saved.
 
 - **Safe writes.** `bots.json` is written to `bots.json.tmp`, flushed to disk and swapped in
   with one rename, keeping the previous version as `bots.json.bak`. A crash, a kill or a
-  full disk during a write can no longer leave a half-written `bots.json` (the swap was
-  tested atomic on an Unraid `/mnt/user` share mapped into Docker).
+  full disk during a write can no longer leave a half-written `bots.json`. This relies on
+  the file system's rename being atomic, as it is on local disks; on a network or union
+  file system (an NFS/SMB share, a FUSE or pooled-disk mount mapped into a container),
+  check that it is before trusting it.
 - **Snapshots with every world save.** Each world save also writes the profiles as they are
   at that moment to `Distribution/Backups/PlayerBots/bots-<date-time>.json` (written after
   the save, off the game loop), keeping the newest `playerBots.profileBackups` (default
@@ -146,6 +195,44 @@ like any change, only lasts once the world has been saved.
 To recover: stop the server, copy the snapshot taken with the world save you are running
 (or the one you restore) to `Data/PlayerBots/bots.json`, and start it. Edit `bots.json` only
 while the server is stopped, and keep a copy: one JSON mistake makes the file unreadable.
+
+## Uninstall
+
+The module adds no types to the world save: bot bodies are ordinary `PlayerMobile`s and
+everything they carry is standard ModernUO items, so the save still loads without the
+module. Bodies left behind, though, stand still forever as characters with no account, so
+remove them first.
+
+1. **Delete the bots**, with the server running: on each facet in `playerBots.facets`,
+   `[BotDeleteFacet confirm` (it deletes every bot on the facet you stand on, active or
+   idle). Then run `[BotOrphans`: it should list nothing. If it lists bodies, go to each
+   location it gives and remove the body with ModernUO's `[Delete` command
+   (`[BotOrphans delete` refuses once no bots are left, as a guard against a lost
+   `bots.json`). Deleting a bot that owns a house (builders place them) leaves the house
+   without an owner, so deal with those houses first if you want to keep them. Then
+   `[save`.
+2. **Stop the server.**
+3. **Revert both patches** before removing the folder: the patched ModernUO files call
+   into the module and do not build without it. From the ModernUO root:
+
+   ```sh
+   git apply -R Projects/UOContent/Custom/PlayerBots/patches/modernuo-party-invite.patch
+   git apply -R Projects/UOContent/Custom/PlayerBots/patches/modernuo-bot-death.patch
+   ```
+
+   If a patch no longer reverses cleanly (ModernUO changed those lines since), undo the
+   changes by hand: the "Bot death patch" and "Party invite patch" sections list them.
+4. **Remove the module**: `git submodule deinit -f Projects/UOContent/Custom/PlayerBots`
+   and `git rm -f Projects/UOContent/Custom/PlayerBots` (or delete the folder if you
+   copied it in).
+5. **Remove its data**, if you do not want to keep it: `Distribution/Data/PlayerBots/`,
+   `Distribution/Backups/PlayerBots/`, and the `playerBots.*` keys in
+   `Distribution/Configuration/modernuo.json`.
+6. Rebuild and start the server.
+
+If you skipped step 1, the bodies are still in the save. With the module gone they are
+plain characters with no account that never move; delete them with `[Delete`, or put the
+module back (with its `bots.json`), do step 1, and uninstall again.
 
 ## Configuration
 
@@ -169,7 +256,7 @@ holds what you override.
 | `autoPopulateTarget` | `0` | At start-up, create bots until this many exist (never above `maxBots`). Only tops up. 0 = off. |
 | `maxActive` | `0` | Only this many bots get a brain; the rest stay hidden and idle until the cap is raised. For a test shard. 0 = no cap. |
 | `devCommands` | `false` | Registers test-only GM commands (`[GoBot`). |
-| `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to each. |
+| `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to each. The first one is also the fallback facet wherever a bot, spawn point or profile has none of its own. |
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
 | `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see "Job stats") up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
 | `removeOrphans` | `false` | At start-up, delete orphan bot bodies (bodies with no profile, see "Data files") instead of only logging them. Orphans that own a house are kept. |
@@ -185,6 +272,7 @@ holds what you override.
 | `llmTemperature` | `0.8` | |
 | `llmTimeoutSeconds` | `30` | |
 | `llmMaxConcurrent` | `2` | Requests in flight across all bots. Extra requests are dropped, not queued. |
+| `llmBackoffSeconds` | `300` | After a failed request (no server, timeout, HTTP error, bad reply), send none for this long and use canned lines. One warning per back-off, and one line when the server answers again. 0 = retry on every message. |
 | `hearingRange` | `12` | Tiles within which bots hear speech. |
 | `replyCooldownSeconds` | `6` | Minimum time between replies from one bot. |
 | `typingMsPerChar` | `60` | Fake typing delay. |
@@ -361,7 +449,7 @@ do not meditate actively). It also has a
 chance of 10% × rating (at most 50%, times `growthRate`) at +1 to that skill's primary
 stat. Skill and stat locks, 100 per skill, the 700 skill total, 100 per stat and the 225
 stat total all apply, and tamed, summoned and no-award creatures teach nothing. Kills
-rated `dangerWarn` or more go into the bot's memory ("Helped Kolri bring down a dragon."),
+rated `dangerWarn` or more go into the bot's memory ("Helped Aria bring down a dragon."),
 once per kind of creature and master, and every gain is logged.
 
 ### Settings (`playerBots.parties.*`)
@@ -410,7 +498,7 @@ once per kind of creature and master, and every gain is logged.
 | `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite). |
 | `[BotListWaypoints` / `[BotRemoveWaypoint <n>` / `[BotClearWaypoints <kind>` | GameMaster | Manage waypoints. |
 | `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint. |
-| `[BotLlm [on\|off]` | Administrator | Shows or toggles LLM chat until restart. |
+| `[BotLlm [on\|off]` | Administrator | Shows or toggles LLM chat until restart, and any back-off still running. `on` also ends a back-off, e.g. after starting the LLM server. |
 | `[BotDeleteFacet [confirm]` | Administrator | Deletes every bot, active or idle, on your facet. Without `confirm` it only counts. |
 | `[BotOrphans [delete]` | GameMaster (`delete`: Administrator) | Lists bot bodies with no profile (name, serial, location, facet, house owner). `delete` removes them, except house owners; refused if `bots.json` looks broken. |
 | `[BotAutoWaypoints` | Administrator | Builds waypoints from the world. |

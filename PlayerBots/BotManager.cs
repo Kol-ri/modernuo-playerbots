@@ -361,6 +361,11 @@ public static class BotManager
 
         gm.SendMessage($"Created {made} of {count} bots. Total now {BotCount}.");
 
+        if (!here && made == 0 && BotPopulator.SpawnPoints.Count == 0)
+        {
+            gm.SendMessage("There are no spawn points yet: add them with [BotAddTownSpawns or [BotAddSpawn.");
+        }
+
         if (made < count)
         {
             gm.SendMessage("Some spawn attempts failed (no valid tiles). Check spawnpoints.json or use [BotAddSpawn.");
@@ -710,7 +715,7 @@ public static class BotManager
             HomeX = location.X,
             HomeY = location.Y,
             HomeZ = location.Z,
-            HomeMap = map?.Name ?? "Felucca",
+            HomeMap = map?.Name ?? BotConfig.DefaultFacet.Name,
             WantList = { "Sword", "Mace", "Armor", "Spellbook" } // Overwritten below if a template applies
         };
 
@@ -772,6 +777,7 @@ public static class BotManager
                 case "on":
                     {
                         BotConfig.LlmEnabled = true;
+                        BotLlm.ResetBackoff();
                         break;
                     }
                 case "off":
@@ -788,6 +794,12 @@ public static class BotManager
         }
 
         e.Mobile.SendMessage($"Bot LLM chat is {(BotConfig.LlmEnabled ? "on" : "off")} (until restart; default from playerBots.llmEnabled).");
+
+        var backoff = BotLlm.BackoffSecondsLeft;
+        if (BotConfig.LlmEnabled && backoff > 0)
+        {
+            e.Mobile.SendMessage($"The LLM server failed: canned lines for {backoff} more seconds. [BotLlm on retries now.");
+        }
     }
 
     [Usage("GoBot")]

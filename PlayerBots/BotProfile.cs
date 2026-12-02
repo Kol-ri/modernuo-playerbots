@@ -59,7 +59,15 @@ public class BotProfile
     public int HomeX { get; set; }
     public int HomeY { get; set; }
     public int HomeZ { get; set; }
-    public string HomeMap { get; set; } = "Felucca";
+    private string _homeMap;
+
+    /// <summary>The home facet's name; a profile without one uses BotConfig.DefaultFacet,
+    /// looked up when read because profiles can be built before the maps exist.</summary>
+    public string HomeMap
+    {
+        get => _homeMap ?? BotConfig.DefaultFacet.Name;
+        set => _homeMap = value;
+    }
 
     // ---- Memory (fed to the LLM so conversations feel continuous) ----------------
 
@@ -82,8 +90,8 @@ public class BotProfile
 /// world-save writer thread and only ever receives an already-serialized string.
 ///
 /// A save writes bots.json.tmp, flushes it to disk, then swaps it in with File.Replace,
-/// which keeps the previous file as bots.json.bak: a crash, kill or full disk mid-write can
-/// no longer leave a truncated bots.json (tested atomic on the Unraid shfs mount). If
+/// which keeps the previous file as bots.json.bak: a crash, kill or full disk mid-write
+/// cannot leave a truncated bots.json, as long as the file system renames atomically. If
 /// bots.json cannot be read, Load falls back to bots.json.bak. If neither can be read the
 /// store goes read-only: nothing is written, so a broken file is never overwritten by a
 /// near-empty list of new bots.

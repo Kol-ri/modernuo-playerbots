@@ -1,10 +1,29 @@
 # Changelog
 
 All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH` (see
-`CLAUDE.md`, "Publishing a shard"); each version here matches the annotated tag `vX.Y.Z` on
+`CLAUDE.md`, "Versions and releases"); each version here matches the annotated tag `vX.Y.Z` on
 `main`.
 
 ## Unreleased
+
+- LLM back-off: when the LLM server fails (not running, timeout, HTTP error, bad reply),
+  PlayerBots sends no requests for `playerBots.llmBackoffSeconds` (default 300) and bots use
+  canned lines; one warning per back-off instead of one per message, and one line when the
+  server answers again. `[BotLlm` shows a running back-off; `[BotLlm on` ends it.
+  `llmEnabled` still defaults to on.
+- Facet fallback: wherever a bot, spawn point or profile has no usable facet, the first
+  facet in `playerBots.facets` is used instead of Felucca.
+- No built-in spawn points: a new shard starts with none and adds them with
+  `[BotAddTownSpawns` or `[BotAddSpawn` (`[BotPopulate` says so when there are none). The
+  old built-in list (seven approximate town centres, one of them invalid on a fresh world)
+  is gone; a shard that already has `spawnpoints.json` keeps its own. Loading no longer
+  writes `spawnpoints.json`, so an unreadable one is not replaced.
+- README for public use: tested versions (ModernUO 0.15.6 and upstream `main` `bc2c054`,
+  .NET SDK 11.0.100), a Quick start (including generating a new ModernUO world first), an
+  Uninstall section, supported platforms (wherever ModernUO runs; tested on Linux in
+  Docker), and general notes in place of host-specific ones.
+- `CLAUDE.md` keeps only general contributor rules (structure, runtime data, branches,
+  versions and releases); a shard's own procedure belongs in that shard's `CLAUDE.md`.
 
 ## v1.3.0 (2026-12-02)
 

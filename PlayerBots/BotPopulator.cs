@@ -10,9 +10,10 @@
 //                                        server start (does nothing once the target is met)
 //
 //  SPAWN POINTS
-//  Stored in  Data/PlayerBots/spawnpoints.json  (created on first run with rough town
-//  defaults). Every candidate tile is checked with Map.CanSpawnMobile, so a slightly
-//  wrong coordinate just skips that attempt instead of dropping a bot in a wall.
+//  Stored in  Data/PlayerBots/spawnpoints.json. There are none until a GM adds them
+//  ([BotAddTownSpawns, [BotAddSpawn). Every candidate tile is checked with
+//  Map.CanSpawnMobile, so a slightly wrong coordinate just skips that attempt instead
+//  of dropping a bot in a wall.
 //  The easiest way to build your own list: stand somewhere you like and run
 //      [BotAddSpawn 10
 //  (10 = how many tiles around you bots may appear).
@@ -72,20 +73,11 @@ public static class BotPopulator
     // ---- Spawn points -------------------------------------------------------------
 
     /// <summary>
-    /// Rough defaults, written to spawnpoints.json the first time. These are approximate
-    /// town centres. They are only starting suggestions - replace them with [BotAddSpawn.
+    /// The shard's spawn points, from spawnpoints.json. There are no built-in ones: town
+    /// coordinates differ between eras and custom maps, so a new shard makes its own with
+    /// [BotAddTownSpawns or [BotAddSpawn. Loading never writes the file, so one that cannot
+    /// be read is left as it is for the admin to fix.
     /// </summary>
-    private static List<SpawnPoint> DefaultSpawnPoints() => new()
-    {
-        new SpawnPoint { Label = "Britain", X = 1434, Y = 1699, Z = 2, Radius = 14 },
-        new SpawnPoint { Label = "Trinsic", X = 1823, Y = 2821, Z = 0, Radius = 12 },
-        new SpawnPoint { Label = "Yew", X = 546, Y = 985, Z = 0, Radius = 12 },
-        new SpawnPoint { Label = "Skara Brae", X = 596, Y = 2138, Z = 0, Radius = 12 },
-        new SpawnPoint { Label = "Moonglow", X = 4442, Y = 1172, Z = 0, Radius = 12 },
-        new SpawnPoint { Label = "Vesper", X = 2899, Y = 676, Z = 0, Radius = 12 },
-        new SpawnPoint { Label = "Jhelom", X = 1417, Y = 3821, Z = 0, Radius = 12 },
-    };
-
     public static List<SpawnPoint> SpawnPoints
     {
         get
@@ -107,12 +99,7 @@ public static class BotPopulator
                 logger.Error(ex, "Could not read {Path}", SpawnFile);
             }
 
-            if (_spawnPoints == null || _spawnPoints.Count == 0)
-            {
-                _spawnPoints = DefaultSpawnPoints();
-                SaveSpawnPoints();
-            }
-
+            _spawnPoints ??= new List<SpawnPoint>();
             return _spawnPoints;
         }
     }
@@ -134,7 +121,7 @@ public static class BotPopulator
     {
         SpawnPoints.Add(new SpawnPoint
         {
-            Map = at.Map?.Name ?? "Felucca",
+            Map = at.Map?.Name ?? BotConfig.DefaultFacet.Name,
             X = at.X,
             Y = at.Y,
             Z = at.Z,
@@ -257,7 +244,7 @@ public static class BotPopulator
         }
         catch
         {
-            return Map.Felucca;
+            return BotConfig.DefaultFacet;
         }
     }
 
@@ -280,7 +267,10 @@ public static class BotPopulator
 
         if (here == null && points.Count == 0)
         {
-            logger.Warning("PlayerBots: no spawn points on the facets in BotConfig.Facets ({Facets})", string.Join(", ", BotConfig.Facets));
+            logger.Warning(
+                "PlayerBots: no spawn points on the facets in playerBots.facets ({Facets}); add them with [BotAddTownSpawns or [BotAddSpawn",
+                string.Join(", ", BotConfig.Facets)
+            );
             return 0;
         }
 
