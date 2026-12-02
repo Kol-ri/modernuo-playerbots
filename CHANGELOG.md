@@ -6,6 +6,9 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+- `SECURITY.md`: report vulnerabilities privately through the repository's Security tab;
+  only the latest release gets fixes. Linked from the README.
+
 ## v1.4.2 (2026-12-02)
 
 - Bot profiles are saved with every world save and at shutdown. Until now `bots.json` was
