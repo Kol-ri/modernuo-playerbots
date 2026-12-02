@@ -6,6 +6,8 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+## v1.4.0 (2026-12-02)
+
 - LLM back-off: when the LLM server fails (not running, timeout, HTTP error, bad reply),
   PlayerBots sends no requests for `playerBots.llmBackoffSeconds` (default 300) and bots use
   canned lines; one warning per back-off instead of one per message, and one line when the
