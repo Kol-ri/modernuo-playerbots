@@ -20,6 +20,7 @@ public static class BotChatTest
         ("Will, ore?", "Will", true),
         ("thanks will", "Will", true),
         ("will?", "Will", true),
+        ("I know what I will.", "Will", false),
         ("thanks", "Hank", false),
         ("bob you there", "Bob Ironhand", true),
         ("I will go", "Will Cooper", false),

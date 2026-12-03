@@ -121,12 +121,18 @@ public static class BotChat
     }
 
     /// <summary>
-    /// True if <paramref name="name"/> occurs as a whole word where the line speaks to it: it is
-    /// followed by , : ! or ?, or it is the last word (so also the whole line), or the word before
-    /// it is a greeting, thanks or farewell word, or "@".
+    /// True if the line speaks to <paramref name="name"/>: the whole line is the name (end
+    /// punctuation aside), or the name occurs as a whole word followed by , : ! or ?, or after a
+    /// greeting, thanks or farewell word, or "@". A name that merely ends the line does not count:
+    /// "I know what I will." is not addressed to Will.
     /// </summary>
     private static bool IsAddressed(ReadOnlySpan<char> text, ReadOnlySpan<char> name)
     {
+        if (text.Trim().TrimEnd(".!?,:; ").Equals(name, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         var start = IndexOfWord(text, name, 0);
 
         while (start >= 0)
@@ -145,21 +151,7 @@ public static class BotChat
     private static bool IsAddressedAfter(ReadOnlySpan<char> rest)
     {
         rest = rest.TrimStart();
-
-        if (!rest.IsEmpty && rest[0] is ',' or ':' or '!' or '?')
-        {
-            return true;
-        }
-
-        for (var i = 0; i < rest.Length; i++)
-        {
-            if (char.IsLetterOrDigit(rest[i]))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return !rest.IsEmpty && rest[0] is ',' or ':' or '!' or '?';
     }
 
     private static bool IsAddressedBefore(ReadOnlySpan<char> head)

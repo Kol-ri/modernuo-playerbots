@@ -445,7 +445,7 @@ and module are back; nothing fails at load.
 At most one bot answers each line a player says aloud, chosen among the bots in `hearingRange` that are alive and off their `replyCooldownSeconds`:
 
 1. A bot named in the line, by full or first name as a whole word ("Bob" names Bob Ironhand; "thanks" does not name Hank). If several are named, the nearest answers.
-   A first name that is also a common word (a built-in list of about 65: Will, Rose, Mark, Grace, Willow, Rowan, Sable, Finn, ...) names a bot only when the line speaks to it: the name is followed by `,` `:` `!` or `?`, is the last word, or comes after a greeting, thanks or farewell word or `@` ("hail Will", "Will, ore?", "thanks Will"; not "I will go" or "Will you sell"). The full name ("Will Cooper") names it anywhere.
+   A first name that is also a common word (a built-in list of about 65: Will, Rose, Mark, Grace, Willow, Rowan, Sable, Finn, ...) names a bot only when the line speaks to it: the line is just the name, or the name is followed by `,` `:` `!` or `?`, or comes after a greeting, thanks or farewell word or `@` ("Will", "hail Will", "Will, ore?", "thanks Will"; not "I will go", "Will you sell" or "I know what I will."). The full name ("Will Cooper") names it anywhere.
    If the line names only someone in range who can't answer (a player, a dormant bot, a bot on its reply cooldown), no bot answers it.
 2. Otherwise the bot this player is talking with: the one that answered them within `chatFollowUpSeconds`.
 3. Otherwise, unless a bot answered such a line from this player within `chatAmbientCooldownSeconds`, the first bot in random order that passes its Chattiness roll.
