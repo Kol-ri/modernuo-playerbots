@@ -75,6 +75,7 @@ public static class BotManager
         if (BotConfig.DevCommands)
         {
             CommandSystem.Register("GoBot", AccessLevel.GameMaster, GoBot_OnCommand);
+            BotChatTest.Register();
         }
     }
 

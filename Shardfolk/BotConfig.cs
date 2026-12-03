@@ -89,8 +89,9 @@ public static class BotConfig
     public static readonly int LlmTimeoutSeconds = Int("llmTimeoutSeconds", 30);
 
     /// <summary>shardfolk.llmMaxConcurrent: requests in flight across ALL bots. KoboldCpp
-    /// generates one reply at a time, so keep this low; extra requests are dropped, not queued.</summary>
-    public static readonly int LlmMaxConcurrent = Int("llmMaxConcurrent", 2);
+    /// answers one request at a time, so a second one would only wait behind the first; raise
+    /// it only for a server that runs requests in parallel. Extra requests are dropped, not queued.</summary>
+    public static readonly int LlmMaxConcurrent = Int("llmMaxConcurrent", 1);
 
     /// <summary>shardfolk.llmBackoffSeconds: after a failed request (no server, timeout, HTTP
     /// error, bad reply) no request is sent for this long and bots use canned lines; one

@@ -8,6 +8,7 @@
 // =====================================================================================
 
 using System;
+using System.Collections.Generic;
 
 namespace Server.Shardfolk;
 
@@ -33,10 +34,30 @@ public static class BotChat
 
     private static readonly string[] TradeWords = { "wts", "wtb", "buy", "sell", "selling", "buying", "price", "gold" };
 
+    // First names that are also ordinary English words ("I will go" must not call Will). Such a
+    // name only counts when the line is addressed to it (see IsAddressed). Includes the common
+    // words among BotPopulator's MaleNames/FemaleNames; a shard's own bots may have others.
+    // Read-only after construction, so lookups are safe from any thread.
+    private static readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> PlainWordNames =
+        new HashSet<string>(
+            [
+                "will", "rose", "mark", "bill", "pat", "grace", "hope", "joy", "faith", "may",
+                "june", "april", "august", "rob", "sue", "frank", "art", "jack", "ray", "dawn",
+                "rich", "chase", "hunter", "robin", "holly", "ivy", "reed", "ash", "wren", "willow",
+                "rowan", "sable", "finn", "brant", "amber", "angel", "autumn", "summer", "bell",
+                "brook", "cliff", "crystal", "daisy", "dean", "drew", "earl", "gale", "glen",
+                "heather", "iris", "jade", "lily", "max", "miles", "nick", "olive", "pearl",
+                "penny", "sage", "sandy", "skip", "sky", "stone", "violet", "wade", "warren"
+            ],
+            StringComparer.OrdinalIgnoreCase
+        ).GetAlternateLookup<ReadOnlySpan<char>>();
+
     /// <summary>
     /// True if <paramref name="botName"/>, or its first name (up to the first space), is in
     /// <paramref name="text"/> as a whole word: "thanks" does not name Hank, and "Bob" names
-    /// "Bob Ironhand". Case-insensitive.
+    /// "Bob Ironhand". Case-insensitive. A first name that is also a common word (Will, Rose,
+    /// Willow, ...) names the bot only where the line is addressed to it: "hail Will", "Will,"
+    /// or "... Will?" do, "I will go" does not. A full name ("Will Cooper") names it anywhere.
     /// </summary>
     public static bool IsNamed(string text, string botName)
     {
@@ -46,28 +67,34 @@ public static class BotChat
         }
 
         var name = botName.AsSpan().Trim();
+        var space = name.IndexOf(' ');
 
-        if (ContainsWord(text, name))
+        if (space > 0)
         {
-            return true;
+            if (ContainsWord(text, name))
+            {
+                return true;
+            }
+
+            name = name[..space];
         }
 
-        var space = name.IndexOf(' ');
-        return space > 0 && ContainsWord(text, name[..space]);
+        return PlainWordNames.Contains(name) ? IsAddressed(text, name) : ContainsWord(text, name);
     }
 
     /// <summary>
     /// True if <paramref name="word"/> (a word or a phrase) occurs in <paramref name="text"/>
     /// with no letter or digit directly before or after it. Case-insensitive.
     /// </summary>
-    public static bool ContainsWord(ReadOnlySpan<char> text, ReadOnlySpan<char> word)
-    {
-        if (word.IsEmpty || text.Length < word.Length)
-        {
-            return false;
-        }
+    public static bool ContainsWord(ReadOnlySpan<char> text, ReadOnlySpan<char> word) => IndexOfWord(text, word, 0) >= 0;
 
-        var offset = 0;
+    /// <summary>Where the first whole-word <paramref name="word"/> at or after <paramref name="offset"/> starts, or -1.</summary>
+    private static int IndexOfWord(ReadOnlySpan<char> text, ReadOnlySpan<char> word, int offset)
+    {
+        if (word.IsEmpty)
+        {
+            return -1;
+        }
 
         while (offset <= text.Length - word.Length)
         {
@@ -75,7 +102,7 @@ public static class BotChat
 
             if (index < 0)
             {
-                return false;
+                return -1;
             }
 
             var start = offset + index;
@@ -84,10 +111,75 @@ public static class BotChat
             if ((start == 0 || !char.IsLetterOrDigit(text[start - 1])) &&
                 (end == text.Length || !char.IsLetterOrDigit(text[end])))
             {
-                return true;
+                return start;
             }
 
             offset = start + 1;
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// True if the line speaks to <paramref name="name"/>: the whole line is the name (end
+    /// punctuation aside), or the name occurs as a whole word followed by , : ! or ?, or after a
+    /// greeting, thanks or farewell word, or "@". A name that merely ends the line does not count:
+    /// "I know what I will." is not addressed to Will.
+    /// </summary>
+    private static bool IsAddressed(ReadOnlySpan<char> text, ReadOnlySpan<char> name)
+    {
+        if (text.Trim().TrimEnd(".!?,:; ").Equals(name, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var start = IndexOfWord(text, name, 0);
+
+        while (start >= 0)
+        {
+            if (IsAddressedAfter(text[(start + name.Length)..]) || IsAddressedBefore(text[..start]))
+            {
+                return true;
+            }
+
+            start = IndexOfWord(text, name, start + 1);
+        }
+
+        return false;
+    }
+
+    private static bool IsAddressedAfter(ReadOnlySpan<char> rest)
+    {
+        rest = rest.TrimStart();
+        return !rest.IsEmpty && rest[0] is ',' or ':' or '!' or '?';
+    }
+
+    private static bool IsAddressedBefore(ReadOnlySpan<char> head)
+    {
+        head = head.TrimEnd();
+
+        if (head.EndsWith('@'))
+        {
+            return true;
+        }
+
+        head = head.TrimEnd(", ");
+
+        return EndsWithAnyWord(head, GreetingWords) || EndsWithAnyWord(head, ThanksWords) ||
+               EndsWithAnyWord(head, FarewellWords);
+    }
+
+    private static bool EndsWithAnyWord(ReadOnlySpan<char> text, string[] words)
+    {
+        for (var i = 0; i < words.Length; i++)
+        {
+            var word = words[i];
+
+            if (text.EndsWith(word, StringComparison.OrdinalIgnoreCase) &&
+                (text.Length == word.Length || !char.IsLetterOrDigit(text[^(word.Length + 1)])))
+            {
+                return true;
+            }
         }
 
         return false;

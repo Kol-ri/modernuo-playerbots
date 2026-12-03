@@ -6,6 +6,18 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- `shardfolk.llmMaxConcurrent` now defaults to 1 (was 2): KoboldCpp answers one request at a
+  time. Raise it only if the LLM server runs requests in parallel. A shard that sets the key
+  keeps its value.
+- Chat: a bot whose first name is also a common word (Will, Rose, Mark, Willow, Rowan,
+  Sable, Finn, ... about 65 built in) is named by that first name only when the line is
+  addressed to it: the line is just the name, the name is followed by `,` `:` `!` or `?`, or
+  a greeting, thanks or farewell word or `@` comes before it. "I will go" no longer calls
+  Will; "hail Will", "Will, ore?" and the full name "Will Cooper" still do. Other names keep
+  the whole-word rule. Also applies to party chat (Parties add-on).
+- `[BotChatTest` (GameMaster, only with `devCommands`): checks the naming rules against fixed
+  cases and prints pass/fail for each.
+
 ## v2.0.0 (2026-12-03)
 
 - **Renamed to Shardfolk** (breaking for code, not for data or settings). The repository is
