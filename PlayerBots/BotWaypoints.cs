@@ -162,22 +162,31 @@ public static class BotWaypoints
     /// </summary>
     public static bool TryFind(string kind, Map map, Point3D near, Predicate<Point3D> exclude, out Point3D point)
     {
-        var candidates = new List<(int Dist, Waypoint Wp)>();
+        var candidates = new List<(int Dist, int Raw, Waypoint Wp)>();
+
+        // The nearest waypoint of this kind, excluded ones included: when the town's own are
+        // excluded (blocked for this bot), the next town's must not take their place.
+        var nearest = int.MaxValue;
 
         foreach (var wp in All)
         {
-            if (!wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map) ||
-                exclude?.Invoke(wp.Location) == true)
+            if (!wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map))
             {
                 continue;
             }
 
             var dist = BotEconomy.Distance(near, wp.Location);
+            nearest = Math.Min(nearest, dist);
+
+            if (exclude?.Invoke(wp.Location) == true)
+            {
+                continue;
+            }
 
             if (dist <= BotConfig.MaxWorkDistance)
             {
                 // Busy spots count as farther away, so bots spread over several.
-                candidates.Add((dist + BotEconomy.CrowdAt(map, wp.Location) * BotEconomy.CrowdPenaltyTiles, wp));
+                candidates.Add((dist + BotEconomy.CrowdAt(map, wp.Location) * BotEconomy.CrowdPenaltyTiles, dist, wp));
             }
         }
 
@@ -193,6 +202,19 @@ public static class BotWaypoints
         // waypoint in range; other kinds (forges, hangouts...) stick to the 3 nearest so bots
         // don't cross the map just to stand at a bank.
         var pickFromAll = Array.Exists(BotConfig.PickFromAllWaypoints, k => k.Equals(kind, StringComparison.OrdinalIgnoreCase));
+
+        if (!pickFromAll && BotConfig.WaypointSpreadTiles >= 0)
+        {
+            // Only waypoints about as near as the nearest: the 3 nearest of a town with one
+            // hangout would otherwise include the next town's.
+            candidates.RemoveAll(c => c.Raw > nearest + BotConfig.WaypointSpreadTiles);
+
+            if (candidates.Count == 0)
+            {
+                point = default;
+                return false;
+            }
+        }
 
         if (pickFromAll)
         {

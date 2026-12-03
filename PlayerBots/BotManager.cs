@@ -527,10 +527,17 @@ public static class BotManager
 
         var name = e.GetString(0);
         var job = e.Length > 1 ? e.GetString(1) : BotPopulator.DefaultJob;
+        var template = BotPopulator.FindJob(job);
 
-        // If the job matches a template (socialite, crafter, ...) it gets that template's
-        // skills, wants and gold; otherwise it is a plain bot with the sample personas.
-        var profile = SpawnBot(name, job, gm.Map, gm.Location, Utility.RandomBool(), BotPopulator.FindJob(job));
+        // A name with a space ("Hank Adams") would otherwise make "Adams" the job.
+        if (template == null)
+        {
+            gm.SendMessage($"Unknown job '{job}'. Jobs: {BotPopulator.JobNames}. Names are one word: [BotCreate <name> [job].");
+            return;
+        }
+
+        job = template.Job;
+        var profile = SpawnBot(name, job, gm.Map, gm.Location, Utility.RandomBool(), template);
 
         if (profile == null)
         {

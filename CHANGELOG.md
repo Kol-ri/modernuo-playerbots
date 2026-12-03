@@ -6,6 +6,18 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+- Doors: bots open closed doors in their way the way players do (`playerBots.openDoors`,
+  true): a step blocked by a door opens it, and a bot that finds no path walks to the nearest
+  door it may open. Bots never open a locked door, and open a house door only in a house they
+  own or co-own. See the README, "Doors".
+- The walk-away test for places bots are put now needs a tile 12 tiles away, reached through
+  doors the bot may open, so a room whose only exits are locked doors counts as sealed:
+  `[BotCheckWaypoints` reports such waypoints, start-up re-homes such homes, and a bot sealed
+  in one is rescued once nobody watches.
+- Hangouts, forges and other non-mine waypoints are picked only among those within
+  `playerBots.waypointSpreadTiles` (40) of the nearest, so a town with one hangout no longer
+  sends bots strolling to the next town (they could be ~380 tiles away).
+- `[BotCreate` refuses an unknown job and lists the valid ones.
 - Idle life: a bot a player can see while it waits (standing around, a deferred rescue, a
   watched goal) turns, glances at players, shuffles a tile or two, now and then bows or salutes,
   and rarely emotes; a standing or working bot greets a player who comes close (one bot per

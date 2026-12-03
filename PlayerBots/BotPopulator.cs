@@ -211,19 +211,33 @@ public static class BotPopulator
         return false;
     }
 
-    // A spot is usable when this many tiles can be walked to from it, searching no farther
-    // than LeaveSearchTiles: enough to tell a sealed pocket (inside a wall, a closed-off nook)
-    // from a small room.
-    private const int MinReachTiles = 12;
+    // A spot is usable when a tile this far from it (in a straight line) can be walked to,
+    // through doors the walker may open but never a locked one: that tells a sealed pocket, a
+    // closed-off nook or a room whose only exits are locked from a place a bot can leave.
+    private const int LeaveDistanceTiles = 12;
     private const int LeaveSearchTiles = 20;
 
-    // Reused by every CanLeave call: game logic is single-threaded.
-    private static readonly Queue<Point3D> _leaveQueue = new();
+    // A search that has seen this many tiles is in a big open area, not a closed room. No room
+    // within LeaveDistanceTiles of the start can hold this many (23 x 23 = 529).
+    private const int MaxLeaveTiles = 600;
+
+    // Reused by every CanLeave call: game logic is single-threaded. A depth-first walk that
+    // tries the direction leading away from the start first: on open ground it heads straight
+    // out (about one movement check per tile); a closed room is still searched in full. The
+    // stack is never deeper than the tiles seen.
+    private static readonly Point3D[] _leaveStack = new Point3D[MaxLeaveTiles + 1];
+    private static readonly byte[] _leaveTried = new byte[MaxLeaveTiles + 1];
+
+    // Turns tried at each tile, relative to the direction away from the start: straight on, then
+    // 45 degrees either way, and so on, and back last.
+    private static readonly int[] LeaveTurns = { 0, 1, 7, 2, 6, 3, 5, 4 };
     private static readonly HashSet<int> _leaveSeen = new();
 
     /// <summary>
-    /// Can <paramref name="walker"/> walk away from <paramref name="p"/>? A flood fill with
-    /// ModernUO's own movement rules (the ones real steps use) must reach MinReachTiles tiles.
+    /// Can <paramref name="walker"/> walk away from <paramref name="p"/>? A search with
+    /// ModernUO's own movement rules (the ones real steps use) must reach a tile
+    /// LeaveDistanceTiles away. A closed door the walker may open (BotDoors.MayOpen) counts as
+    /// open; a locked door, or another's house door, is a wall.
     /// <see cref="Map.CanSpawnMobile(int, int, int, int, bool, bool, out int)"/> only says a
     /// mobile fits; a tile inside a building's wall or a sealed nook fits too.
     /// </summary>
@@ -234,54 +248,78 @@ public static class BotPopulator
             return false;
         }
 
-        _leaveQueue.Clear();
         _leaveSeen.Clear();
-        _leaveQueue.Enqueue(p);
         _leaveSeen.Add(LeaveKey(p, p));
+        _leaveStack[0] = p;
+        _leaveTried[0] = 0;
+        var top = 0;
 
         try
         {
-            while (_leaveQueue.Count > 0)
+            while (top >= 0)
             {
-                var at = _leaveQueue.Dequeue();
+                var at = _leaveStack[top];
 
-                for (var d = Direction.North; d <= Direction.Up; d++)
+                if (_leaveTried[top] >= LeaveTurns.Length)
                 {
-                    if (!Movement.Movement.CheckMovement(walker, map, at, d, out var z))
-                    {
-                        continue;
-                    }
-
-                    var x = at.X;
-                    var y = at.Y;
-                    Movement.Movement.Offset(d, ref x, ref y);
-
-                    if (Math.Max(Math.Abs(x - p.X), Math.Abs(y - p.Y)) > LeaveSearchTiles)
-                    {
-                        continue;
-                    }
-
-                    var next = new Point3D(x, y, z);
-
-                    if (_leaveSeen.Add(LeaveKey(p, next)))
-                    {
-                        if (_leaveSeen.Count >= MinReachTiles)
-                        {
-                            return true;
-                        }
-
-                        _leaveQueue.Enqueue(next);
-                    }
+                    top--;
+                    continue;
                 }
+
+                var away = at == p ? Direction.North : Utility.GetDirection(p, at);
+                var d = (Direction)(((int)away + LeaveTurns[_leaveTried[top]++]) & 7);
+
+                if (!TryLeaveStep(walker, map, at, d, out var next))
+                {
+                    continue;
+                }
+
+                var dist = Math.Max(Math.Abs(next.X - p.X), Math.Abs(next.Y - p.Y));
+
+                if (dist > LeaveSearchTiles || !_leaveSeen.Add(LeaveKey(p, next)))
+                {
+                    continue;
+                }
+
+                if (dist >= LeaveDistanceTiles || _leaveSeen.Count >= MaxLeaveTiles)
+                {
+                    return true;
+                }
+
+                top++;
+                _leaveStack[top] = next;
+                _leaveTried[top] = 0;
             }
 
             return false;
         }
         finally
         {
-            _leaveQueue.Clear();
             _leaveSeen.Clear();
         }
+    }
+
+    /// <summary>One step of the CanLeave search: a normal step, or into the doorway of a closed door the walker may open.</summary>
+    private static bool TryLeaveStep(Mobile walker, Map map, Point3D at, Direction d, out Point3D next)
+    {
+        var x = at.X;
+        var y = at.Y;
+        Movement.Movement.Offset(d, ref x, ref y);
+
+        if (Movement.Movement.CheckMovement(walker, map, at, d, out var z))
+        {
+            next = new Point3D(x, y, z);
+            return true;
+        }
+
+        if (BotConfig.OpenDoors && BotDoors.ClosedDoorAt(map, x, y, at.Z) is { } door && BotDoors.MayOpen(walker, door))
+        {
+            next = new Point3D(x, y, door.Z);
+            return true;
+        }
+
+        next = default;
+        return false;
     }
 
     // Tiles within LeaveSearchTiles of the start, as one int.
@@ -691,6 +729,9 @@ public static class BotPopulator
     }
 
     /// <summary>Finds a template by job name, or null (used by [BotCreate for a custom job).</summary>
+    /// <summary>The job names bots can have, for messages: "socialite, crafter, ...".</summary>
+    public static string JobNames => string.Join(", ", Array.ConvertAll(Jobs, j => j.Job));
+
     public static JobTemplate FindJob(string job)
     {
         foreach (var j in Jobs)

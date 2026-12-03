@@ -247,6 +247,12 @@ public static class BotConfig
     /// rescue...). For diagnosing pathing; noisy with many bots.</summary>
     public static readonly bool WalkLog = Bool("walkLog", false);
 
+    /// <summary>
+    /// playerBots.openDoors: bots open closed doors in their way, by player rules (never a locked
+    /// door; a house door only in a house the bot owns or co-owns). Off = doors are walls to bots.
+    /// </summary>
+    public static readonly bool OpenDoors = Bool("openDoors", true);
+
     /// <summary>playerBots.vendorSearchRange: how far from home to look for NPC vendors,
     /// bankers and player shops.</summary>
     public static readonly int VendorSearchRange = Int("vendorSearchRange", 80);
@@ -258,6 +264,13 @@ public static class BotConfig
     /// <summary>playerBots.pickFromAllWaypoints: waypoint kinds where a bot picks at random from
     /// every waypoint within MaxWorkDistance instead of the 3 nearest to its home.</summary>
     public static readonly string[] PickFromAllWaypoints = List("pickFromAllWaypoints", "Mine");
+
+    /// <summary>
+    /// playerBots.waypointSpreadTiles: kinds that pick among the 3 nearest waypoints (all but
+    /// pickFromAllWaypoints) only consider waypoints at most this much farther than the nearest
+    /// one, so a town with one hangout or forge doesn't send its bots to the next town.
+    /// </summary>
+    public static readonly int WaypointSpreadTiles = Int("waypointSpreadTiles", 40);
 
     // ---- Jobs: economy knobs ------------------------------------------------------
     /// <summary>playerBots.goldPayoutPercent: scales ALL gold bots receive from NPC sales and
