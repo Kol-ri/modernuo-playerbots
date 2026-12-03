@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.0.0 (2026-12-03)
+
 - **Renamed to Shardfolk** (breaking for code, not for data or settings). The repository is
   now `Kol-ri/modernuo-shardfolk` (the old URL redirects), the namespace is
   `Server.Shardfolk`, the folders are `Shardfolk/` and `Shardfolk.Parties/`, and the
