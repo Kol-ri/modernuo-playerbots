@@ -281,6 +281,12 @@ holds what you override.
 | `replyCooldownSeconds` | `6` | Minimum time between replies from one bot. |
 | `chatFollowUpSeconds` | `30` | A player who speaks again within this long without naming a bot is answered by the bot that answered them last, if it can still hear them. See "Chat". |
 | `chatAmbientCooldownSeconds` | `20` | After a bot answers a line from a player that named no bot and followed no conversation, no bot answers such a line from that player for this long. |
+| `idleLife` | `true` | Bots a player can see while they wait (standing around, a deferred rescue, a watched goal) turn, glance at players, shuffle, bow or emote now and then; standing or working bots greet players who come close. See "Idle life". Bots always face a player they answer (unless walking). |
+| `idleWanderTiles` | `2` | How far an idle bot may shuffle from the spot where its wait began. 0 = never shuffles. |
+| `idleEmotePercent` | `3` | Chance, in percent at Chattiness 100, that an idle action is a text emote (*yawns*); quieter bots emote less. 0 = none. |
+| `greetRange` | `5` | Tiles within which a standing or working bot may greet a player. |
+| `greetRepeatMinutes` | `30` | A bot greets (or decides not to greet) the same player at most once in this long. |
+| `greetCooldownSeconds` | `60` | After any bot greets a player, no bot greets that player for this long. |
 | `typingMsPerChar` | `60` | Fake typing delay. |
 | `maxMemoryNotes` | `12` | Remembered events per bot. |
 | `shopRange` | `2` | How close a bot must be to a player vendor to buy. |
@@ -386,6 +392,10 @@ At most one bot answers each line a player says aloud, chosen among the bots in 
 3. Otherwise, unless a bot answered such a line from this player within `chatAmbientCooldownSeconds`, the first bot in random order that passes its Chattiness roll.
 
 LLM replies are cleaned before a bot says them: only the first line; no "Name:" prefix, *actions*, (asides), quotes, markdown or emojis; cut at the end of a sentence or word to fit 120 characters. A reply that talks like an AI, contains a blocked word (built-in list plus `llmBlockedWords`), a link or brackets, or repeats the player's line is dropped. Whenever there is no usable reply, the bot says a canned line that fits the line it heard (a greeting, thanks, a farewell, trade talk or a question). Rejected replies are logged at Debug level. Party chat (the Parties add-on) keeps its own rules: a companion answers when named or whispered to.
+
+### Idle life
+
+While a player can see it, a bot that is standing around (or waiting for a rescue or for a watched goal to clear) does one small thing every 6-20 s: turns, looks at a player within 6 tiles, shuffles one tile (never more than `idleWanderTiles` from where it started, and never while a rescue waits), bows or salutes, or rarely emotes (`idleEmotePercent`). A bot that is standing or working may greet a player who comes within `greetRange`: one bot per player per `greetCooldownSeconds`, the same bot at most once per `greetRepeatMinutes`, and only if its Chattiness roll passes. A reply to the greeting goes to the bot that greeted. A bot answering or greeting turns to the player; a working bot turns back to its work afterwards. Bots no player is near do none of this. Party companions are not affected.
 
 ### Walking and travel
 

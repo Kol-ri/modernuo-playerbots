@@ -43,6 +43,10 @@ public static class BotManager
     // when they grow past ChatStateLimit.
     private static readonly Dictionary<Serial, (Serial Bot, long Until)> _followUps = new();
     private static readonly Dictionary<Serial, long> _ambientUntil = new();
+
+    // Until when no bot greets each player (greetCooldownSeconds). Tick-count deadlines, pruned
+    // with the chat tables.
+    private static readonly Dictionary<Serial, long> _greetedUntil = new();
     private const int ChatStateLimit = 200;
 
     private static readonly string[] SamplePersonas =
@@ -434,7 +438,26 @@ public static class BotManager
         _followUps[speaker.Serial] = (bot.Serial, now + BotConfig.ChatFollowUpSeconds * 1000L);
     }
 
-    /// <summary>Once either table passes ChatStateLimit entries, drops the expired ones.</summary>
+    /// <summary>
+    /// A bot wants to greet <paramref name="player"/>: true if no bot did within greetCooldownSeconds,
+    /// and then no other bot may for that long (whether or not this one goes on to say anything).
+    /// Game thread.
+    /// </summary>
+    internal static bool TryClaimGreeting(Mobile player)
+    {
+        var now = Core.TickCount;
+
+        if (_greetedUntil.TryGetValue(player.Serial, out var until) && now - until < 0)
+        {
+            return false;
+        }
+
+        PruneChatState(now);
+        _greetedUntil[player.Serial] = now + BotConfig.GreetCooldownSeconds * 1000L;
+        return true;
+    }
+
+    /// <summary>Once a table passes ChatStateLimit entries, drops its expired ones.</summary>
     private static void PruneChatState(long now)
     {
         if (_followUps.Count >= ChatStateLimit)
@@ -455,6 +478,17 @@ public static class BotManager
                 if (now - until >= 0)
                 {
                     _ambientUntil.Remove(speaker);
+                }
+            }
+        }
+
+        if (_greetedUntil.Count >= ChatStateLimit)
+        {
+            foreach (var (player, until) in _greetedUntil)
+            {
+                if (now - until >= 0)
+                {
+                    _greetedUntil.Remove(player);
                 }
             }
         }

@@ -153,6 +153,33 @@ public sealed class BotBrain
     private bool _playersNear = true;
     private int _skipTicks;
 
+    // ---- Idle life ----------------------------------------------------------------
+    // While a seen bot waits, it does one small thing (turn, glance, shuffle, bow, emote) every
+    // IdleMinMs-IdleMaxMs. Its shuffles stay within idleWanderTiles of where the wait began.
+    private bool _idleAnchored;            // _idleAnchor and _nextIdleAt are set for the current wait
+    private Point3D _idleAnchor;
+    private long _nextIdleAt;
+    private long _nextIdleSightCheck;
+    private bool _idleSeen;                // Cached PlayerSees, refreshed every IdleSightCheckMs
+    private long _nextGreetCheck;
+
+    // Players this bot greeted (or chose not to) recently; made on the first greeting.
+    private (Serial Player, long Until)[] _greeted;
+
+    // Answering or greeting during a Work step turns the bot; this puts it back once it has spoken.
+    private BotStep _faceBackStep;
+    private Direction _faceBackDir;
+
+    private const int IdleMinMs = 6000;
+    private const int IdleMaxMs = 20000;
+    private const int IdleSightCheckMs = 2000;
+    private const int GreetCheckMs = 2000;
+    private const int MaxGreeted = 8;
+    private const int GlanceTiles = 6;
+    private const int IdleMaxStepZ = 5;
+
+    private static readonly string[] IdleEmotes = { "*yawns*", "*stretches*", "*looks around*", "*hums*" };
+
     // ---- State shared with BotJobs ------------------------------------------------
 
     /// <summary>What the bot is doing right now, in plain English. Used in the LLM prompt.</summary>
@@ -183,6 +210,7 @@ public sealed class BotBrain
     {
         Profile = profile;
         _serial = (Serial)profile.Serial;
+        _nextGreetCheck = Core.TickCount;
     }
 
     /// <summary>The body. Null if it was deleted (e.g. by a GM).</summary>
@@ -333,12 +361,16 @@ public sealed class BotBrain
             return;
         }
 
-        // A rescue teleports, so it waits, with the bot standing still, until nobody can see it.
+        // A rescue teleports, so it waits, with the bot staying where it is, until nobody can see it.
         if (_pendingRescue != null)
         {
             if (!PlayerSees(bot.Map, bot.Location))
             {
                 Rescue(bot, _pendingRescue);
+            }
+            else
+            {
+                IdleLife(bot, true);
             }
 
             return;
@@ -380,6 +412,7 @@ public sealed class BotBrain
             _stepStart = Core.TickCount;
             _nextWorkTick = _stepStart;
             _travelDoneAt = 0;
+            _idleAnchored = false;
             ResetWalk();
             Activity = _current.Description;
         }
@@ -401,6 +434,8 @@ public sealed class BotBrain
                 }
             case StepKind.Work:
                 {
+                    TryGreet(bot);
+
                     if (Core.TickCount - _nextWorkTick >= 0)
                     {
                         step.OnTick?.Invoke(bot);
@@ -422,6 +457,8 @@ public sealed class BotBrain
                 }
             default: // Wait
                 {
+                    TryGreet(bot);
+                    IdleLife(bot, false);
                     return Core.TickCount - _stepStart >= step.DurationMs;
                 }
         }
@@ -553,6 +590,7 @@ public sealed class BotBrain
         _plan.Clear();
         _current = null;
         _travelDoneAt = 0;
+        _idleAnchored = false;
         ResetWalk();
     }
 
@@ -935,6 +973,7 @@ public sealed class BotBrain
         {
             _waitingForGoal = true;
             _goalWatchedSince = Core.TickCount;
+            _idleAnchored = false;
             LogWalk(bot, "waiting (goal watched)");
         }
         else if (Core.TickCount - _goalWatchedSince >= BotConfig.WalkTimeoutSeconds * 1000L)
@@ -947,6 +986,7 @@ public sealed class BotBrain
         }
 
         _nextFastTravelTry = Core.TickCount + 15000;
+        IdleLife(bot, false);
         return false;
     }
 
@@ -1438,6 +1478,266 @@ public sealed class BotBrain
         return false;
     }
 
+    // ---- Idle life ----------------------------------------------------------------
+
+    /// <summary>
+    /// A waiting bot (standing around, a deferred rescue, a watched goal) that a player can see
+    /// does one small thing every IdleMinMs-IdleMaxMs: turn, glance at a player, shuffle a tile,
+    /// bow or salute, or rarely a text emote. <paramref name="inPlace"/> = never shuffle (a
+    /// rescue is waiting to move the bot). Costs one bool check for a bot no player is near.
+    /// </summary>
+    private void IdleLife(PlayerMobile bot, bool inPlace)
+    {
+        if (!BotConfig.IdleLife || !_playersNear)
+        {
+            return;
+        }
+
+        var now = Core.TickCount;
+
+        if (!_idleAnchored)
+        {
+            _idleAnchored = true;
+            _idleAnchor = bot.Location;
+            _nextIdleAt = now + Utility.RandomMinMax(IdleMinMs, IdleMaxMs);
+            _nextIdleSightCheck = now;
+        }
+
+        if (now - _nextIdleAt < 0)
+        {
+            return;
+        }
+
+        if (now - _nextIdleSightCheck >= 0)
+        {
+            _nextIdleSightCheck = now + IdleSightCheckMs;
+            _idleSeen = PlayerSees(bot.Map, bot.Location);
+        }
+
+        if (!_idleSeen)
+        {
+            return;
+        }
+
+        _nextIdleAt = now + Utility.RandomMinMax(IdleMinMs, IdleMaxMs);
+
+        // Percent at Chattiness 100, so 10000 = 100% x 100.
+        if (BotConfig.IdleEmotePercent > 0 && Utility.Random(10000) < BotConfig.IdleEmotePercent * Profile.Chattiness)
+        {
+            bot.Emote(IdleEmotes[Utility.Random(IdleEmotes.Length)]);
+            return;
+        }
+
+        var roll = Utility.Random(100);
+
+        if (roll < 35 && TryNearestPlayer(bot.Map, bot.Location, GlanceTiles, out var player))
+        {
+            bot.Direction = bot.GetDirectionTo(player);
+
+            // Bow (32) or salute (33): what ModernUO plays when a player bows or salutes (Misc/Animations.cs).
+            if (roll < 10 && !bot.Mounted && bot.Body.IsHuman)
+            {
+                bot.Animate(Utility.RandomBool() ? 32 : 33, 5, 1, true, false, 0);
+            }
+
+            return;
+        }
+
+        if (roll < 60 && !inPlace && TryShuffle(bot))
+        {
+            return;
+        }
+
+        bot.Direction = (Direction)(((int)(bot.Direction & Direction.Mask) + 1 + Utility.Random(7)) & 7);
+    }
+
+    /// <summary>Steps one tile in a random direction that stays within idleWanderTiles of the wait's start and changes Z by at most IdleMaxStepZ.</summary>
+    private bool TryShuffle(PlayerMobile bot)
+    {
+        var map = bot.Map;
+
+        if (map == null || map == Map.Internal || BotConfig.IdleWanderTiles <= 0)
+        {
+            return false;
+        }
+
+        var first = Utility.Random(8);
+
+        for (var i = 0; i < 8; i++)
+        {
+            var d = (Direction)((first + i) & 7);
+            var x = bot.X;
+            var y = bot.Y;
+            Movement.Movement.Offset(d, ref x, ref y);
+
+            if (Math.Max(Math.Abs(x - _idleAnchor.X), Math.Abs(y - _idleAnchor.Y)) > BotConfig.IdleWanderTiles ||
+                !Movement.Movement.CheckMovement(bot, map, bot.Location, d, out var z) ||
+                Math.Abs(z - bot.Z) > IdleMaxStepZ)
+            {
+                continue;
+            }
+
+            // Move only steps when the bot already faces that way; otherwise it just turns.
+            bot.Direction = d;
+
+            if (bot.Move(d))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// A standing or working bot greets the first player within greetRange it hasn't greeted
+    /// within greetRepeatMinutes, if no bot greeted that player within greetCooldownSeconds and
+    /// its Chattiness roll passes. Checks every GreetCheckMs; one bool check for a bot no player is near.
+    /// </summary>
+    private void TryGreet(PlayerMobile bot)
+    {
+        if (!BotConfig.IdleLife || !_playersNear)
+        {
+            return;
+        }
+
+        var now = Core.TickCount;
+
+        if (now - _nextGreetCheck < 0 || now - _nextReplyAt < 0)
+        {
+            return;
+        }
+
+        _nextGreetCheck = now + GreetCheckMs;
+
+        var map = bot.Map;
+
+        if (map == null || map == Map.Internal)
+        {
+            return;
+        }
+
+        foreach (var m in map.GetMobilesInRange<PlayerMobile>(bot.Location, BotConfig.GreetRange))
+        {
+            if (m.NetState == null || !m.Alive || m.Hidden || WasGreeted(m.Serial, now) || !bot.CanSee(m) || !bot.InLOS(m))
+            {
+                continue;
+            }
+
+            if (!BotManager.TryClaimGreeting(m))
+            {
+                continue;
+            }
+
+            // Marked either way, so a failed roll isn't retried every GreetCheckMs.
+            MarkGreeted(m.Serial, now);
+
+            if (RollChattiness())
+            {
+                Greet(bot, m);
+            }
+
+            return;
+        }
+    }
+
+    private void Greet(PlayerMobile bot, PlayerMobile player)
+    {
+        var greeting = GreetingReplies[Utility.Random(GreetingReplies.Length)];
+        var name = player.Name ?? "";
+        var space = name.IndexOf(' ');
+        var line = Utility.Random(100) < 40 && name.Length > 0
+            ? $"{greeting} {(space > 0 ? name[..space] : name)}"
+            : greeting;
+
+        FaceToward(bot, player);
+        BotManager.NoteAnswer(player, bot);
+
+        // Same typing delay as a reply. The reply cooldown only covers the typing, so the bot is
+        // free to answer whatever the player says back.
+        var delayMs = Math.Min(line.Length * BotConfig.TypingMsPerChar, 6000);
+        _nextReplyAt = Core.TickCount + delayMs;
+
+        Timer.StartTimer(TimeSpan.FromMilliseconds(delayMs), () =>
+        {
+            if (!bot.Deleted && bot.Alive)
+            {
+                bot.Say(line);
+                RestoreWorkFacing(bot);
+            }
+        });
+    }
+
+    private bool WasGreeted(Serial player, long now)
+    {
+        if (_greeted == null)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < _greeted.Length; i++)
+        {
+            if (_greeted[i].Player == player && now - _greeted[i].Until < 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Records a greeting, reusing an expired slot, else the one that expires soonest.</summary>
+    private void MarkGreeted(Serial player, long now)
+    {
+        _greeted ??= new (Serial, long)[MaxGreeted];
+
+        var slot = 0;
+
+        for (var i = 0; i < _greeted.Length; i++)
+        {
+            if (_greeted[i].Player == player || now - _greeted[i].Until >= 0)
+            {
+                slot = i;
+                break;
+            }
+
+            if (_greeted[i].Until - _greeted[slot].Until < 0)
+            {
+                slot = i;
+            }
+        }
+
+        _greeted[slot] = (player, now + BotConfig.GreetRepeatMinutes * 60000L);
+    }
+
+    /// <summary>Turns the bot to <paramref name="target"/>; during a Work step, remembers the work direction for RestoreWorkFacing.</summary>
+    private void FaceToward(PlayerMobile bot, Mobile target)
+    {
+        if (_current?.Kind == StepKind.Work && _faceBackStep != _current)
+        {
+            _faceBackStep = _current;
+            _faceBackDir = bot.Direction & Direction.Mask;
+        }
+
+        bot.Direction = bot.GetDirectionTo(target);
+    }
+
+    /// <summary>After a reply or greeting: back to the work direction, if the same Work step is still running.</summary>
+    private void RestoreWorkFacing(PlayerMobile bot)
+    {
+        if (_faceBackStep == null)
+        {
+            return;
+        }
+
+        if (_faceBackStep == _current)
+        {
+            bot.Direction = _faceBackDir;
+        }
+
+        _faceBackStep = null;
+    }
+
     // ---- Chat ---------------------------------------------------------------------
 
     /// <summary>
@@ -1476,6 +1776,12 @@ public sealed class BotBrain
         var bot = Body;
         _nextReplyAt = Core.TickCount + BotConfig.ReplyCooldownSeconds * 1000L;
         BotManager.NoteAnswer(speaker, bot);
+
+        // Party companions keep facing where their add-on points them.
+        if (!IsControlled && _current?.Kind != StepKind.Walk)
+        {
+            FaceToward(bot, speaker);
+        }
 
         // Capture plain strings NOW, on the game thread. The LLM call must not read game state.
         var system = BuildSystemPrompt(bot);
@@ -1531,6 +1837,7 @@ public sealed class BotBrain
             if (!bot.Deleted && bot.Alive)
             {
                 bot.Say(reply);
+                RestoreWorkFacing(bot);
             }
         });
 
