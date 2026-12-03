@@ -313,7 +313,7 @@ holds what you override. Keys named `playerBots.*` (from before the rename) are 
 | `maxBots` | `500` | Most bots `[BotCreate`, `[BotPopulate` and auto-populate will create. |
 | `autoPopulateTarget` | `0` | At start-up, create bots until this many exist (never above `maxBots`). Only tops up. 0 = off. |
 | `maxActive` | `0` | Only this many bots get a brain; the rest stay hidden and idle until the cap is raised. For a test shard. 0 = no cap. |
-| `devCommands` | `false` | Registers test-only GM commands (`[GoBot`). |
+| `devCommands` | `false` | Registers test-only GM commands (`[GoBot`, `[BotChatTest`). |
 | `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to each. The first one is also the fallback facet wherever a bot, spawn point or profile has none of its own. |
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
 | `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see "Job stats") up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
@@ -330,7 +330,7 @@ holds what you override. Keys named `playerBots.*` (from before the rename) are 
 | `llmMaxTokens` | `60` | Reply length cap. |
 | `llmTemperature` | `0.8` | |
 | `llmTimeoutSeconds` | `30` | |
-| `llmMaxConcurrent` | `2` | Requests in flight across all bots. Extra requests are dropped, not queued. |
+| `llmMaxConcurrent` | `1` | Requests in flight across all bots. Extra requests are dropped, not queued. KoboldCpp answers one request at a time: raise this only if the LLM server runs requests in parallel. |
 | `llmBackoffSeconds` | `300` | After a failed request (no server, timeout, HTTP error, bad reply), send none for this long and use canned lines. One warning per back-off, and one line when the server answers again. 0 = retry on every message. |
 | `llmBlockedWords` | `""` | Comma-separated extra words or phrases. An LLM reply that contains one as a whole word is dropped for a canned line, like the built-in list (AI, assistant, bot, NPC, OOC, ...). |
 | `hearingRange` | `12` | Tiles within which bots hear speech. |
@@ -445,6 +445,7 @@ and module are back; nothing fails at load.
 At most one bot answers each line a player says aloud, chosen among the bots in `hearingRange` that are alive and off their `replyCooldownSeconds`:
 
 1. A bot named in the line, by full or first name as a whole word ("Bob" names Bob Ironhand; "thanks" does not name Hank). If several are named, the nearest answers.
+   A first name that is also a common word (a built-in list of about 65: Will, Rose, Mark, Grace, Willow, Rowan, Sable, Finn, ...) names a bot only when the line speaks to it: the name is followed by `,` `:` `!` or `?`, is the last word, or comes after a greeting, thanks or farewell word or `@` ("hail Will", "Will, ore?", "thanks Will"; not "I will go" or "Will you sell"). The full name ("Will Cooper") names it anywhere.
    If the line names only someone in range who can't answer (a player, a dormant bot, a bot on its reply cooldown), no bot answers it.
 2. Otherwise the bot this player is talking with: the one that answered them within `chatFollowUpSeconds`.
 3. Otherwise, unless a bot answered such a line from this player within `chatAmbientCooldownSeconds`, the first bot in random order that passes its Chattiness roll.
@@ -663,6 +664,7 @@ once per kind of creature and master, and every gain is logged.
 |---|---|---|
 | `[BotList` | GameMaster | Shows the Shardfolk version and lists active bots: job, location, facet. |
 | `[GoBot` | GameMaster | Teleports you to the nearest active bot. Only with `devCommands`. |
+| `[BotChatTest` | GameMaster | Checks which chat lines name which bot (see "Chat") against fixed cases and prints pass/fail for each. Only with `devCommands`. |
 | `[BotCreate <name> [job]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. Names are one word; an unknown job is refused, with the list of jobs. |
 | `[BotPopulate <count> [here [radius]]` | GameMaster | Creates many bots over the spawn points, or around you. |
 | `[BotDelete <name>` | GameMaster | Deletes a bot and its body. |
