@@ -6,6 +6,8 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+## v1.5.0 (2026-12-03)
+
 - Pathing: bots walk long distances in pathfinder-checked legs. A walk that gets no closer
   sidesteps, then blocks that goal (or that NPC, wherever it wanders) for the bot; three
   blocked walks in a row lead to a rescue. A bot never appears, vanishes or is moved in a
