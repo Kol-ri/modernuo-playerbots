@@ -280,9 +280,13 @@ holds what you override.
 | `typingMsPerChar` | `60` | Fake typing delay. |
 | `maxMemoryNotes` | `12` | Remembered events per bot. |
 | `shopRange` | `2` | How close a bot must be to a player vendor to buy. |
-| `farTravelTiles` | `40` | Trips longer than this are fast travel when nobody can see the bot. |
+| `farTravelTiles` | `40` | Trips longer than this are fast travel when nobody can see the bot. A bot nobody sees whose goal has a player near it stands still and retries every 15 s instead of walking. |
 | `farTravelMsPerTile` | `350` | Fast-travel time per tile. |
-| `walkTimeoutSeconds` | `150` | Give up a walk step and re-plan after this. |
+| `walkTimeoutSeconds` | `150` | Give up a walk step and re-plan after this much walking, counted in think ticks (so a bot thinking 1 tick in N gets N times as long; fast-travel waits don't count). A goal that stays watched this long while its bot waits to fast travel is blocked for `walkBlockMinutes`. |
+| `walkLegTiles` | `20` | Walks farther than this go in legs of about this many tiles, each checked with the pathfinder first (it searches only 38 tiles, so keep this well under that). If the straight leg can't be reached, the bot tries turning up to 180°, then 10- and 6-tile legs, and doesn't double back to where an earlier leg started. `0` = no legs. |
+| `walkStuckSeconds` | `10` | A walk gives up when it has not got a tile closer in this long (counted in think ticks, like `walkTimeoutSeconds`); the bot sidesteps and tries once more. |
+| `walkBlockMinutes` | `10` | A goal a bot still could not reach after sidestepping, or that stayed watched too long, is skipped by that bot for this long. |
+| `walkLog` | `false` | Logs one line per walk outcome (arrived, sidestep, blocked, rescue deferred...). For diagnosing pathing. |
 | `vendorSearchRange` | `80` | How far from home to look for vendors, bankers and player shops. |
 | `maxWorkDistance` | `800` | How far from home a waypoint may be. |
 | `pickFromAllWaypoints` | `Mine` | Waypoint kinds picked from every waypoint in range, not the 3 nearest. |

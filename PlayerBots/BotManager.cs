@@ -525,7 +525,7 @@ public static class BotManager
             var body = brain.Body;
             if (body != null && body.Map == from.Map && body.InRange(from.Location, range))
             {
-                brain.Rescue(body, $"unstuck by {from.Name}");
+                brain.Rescue(body, $"unstuck by {from.Name}", force: true);
                 moved++;
             }
         }

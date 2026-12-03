@@ -37,6 +37,7 @@ using Server.Items;
 using Server.Logging;
 using Server.Mobiles;
 using Server.Multis.Deeds;
+using Server.PathAlgorithms;
 
 namespace Server.PlayerBots;
 
@@ -156,9 +157,13 @@ public static class BotJobs
     /// <summary>Walk to a mine waypoint and mine for several rounds. Returns false if the shard has no Mine waypoint.</summary>
     private static bool PlanMining(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, int cycles)
     {
-        if (!BotWaypoints.TryFind("Mine", bot.Map, brain.Home, out var mine))
+        if (!FindWaypoint(brain, bot, "Mine", out var mine, out var allBlocked))
         {
-            WarnOnce(brain, "no Mine waypoint in range - use [BotAddWaypoint Mine");
+            if (!allBlocked)
+            {
+                WarnOnce(brain, "no Mine waypoint in range - use [BotAddWaypoint Mine");
+            }
+
             PlanSocialite(brain, bot, plan);
             return false;
         }
@@ -192,9 +197,15 @@ public static class BotJobs
     /// <summary>Walk to a forge and turn all ore into ingots.</summary>
     private static void PlanSmelt(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
-        if (BotWaypoints.TryFind("Forge", bot.Map, brain.Home, out var forge))
+        if (FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
         {
             plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, 2));
+        }
+        else if (allBlocked)
+        {
+            // Every forge is out of reach for now: don't smelt in the street, try again later.
+            PlanSocialite(brain, bot, plan);
+            return;
         }
 
         plan.Enqueue(BotStep.Work(
@@ -286,9 +297,14 @@ public static class BotJobs
         }
 
         // 3. Craft at a forge.
-        if (BotWaypoints.TryFind("Forge", bot.Map, brain.Home, out var forge))
+        if (FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
         {
             plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, 2));
+        }
+        else if (allBlocked)
+        {
+            PlanSocialite(brain, bot, plan);
+            return;
         }
 
         for (var i = 0; i < BotConfig.CrafterCyclesPerTrip; i++)
@@ -431,9 +447,13 @@ public static class BotJobs
         }
 
         // 2. Go "hunting" at a dungeon waypoint.
-        if (!BotWaypoints.TryFind("Dungeon", bot.Map, brain.Home, out var dungeon))
+        if (!FindWaypoint(brain, bot, "Dungeon", out var dungeon, out var allBlocked))
         {
-            WarnOnce(brain, "no Dungeon waypoint in range - use [BotAddWaypoint Dungeon");
+            if (!allBlocked)
+            {
+                WarnOnce(brain, "no Dungeon waypoint in range - use [BotAddWaypoint Dungeon");
+            }
+
             PlanSocialite(brain, bot, plan);
             return;
         }
@@ -632,20 +652,75 @@ public static class BotJobs
     /// <summary>Go to a Hangout waypoint (or a random spot near home) and stand around.</summary>
     private static void PlanHangout(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, int minSeconds, int maxSeconds)
     {
-        Point3D spot;
-
-        if (!BotWaypoints.TryFind("Hangout", bot.Map, brain.Home, out spot))
+        if (!FindWaypoint(brain, bot, "Hangout", out var spot, out _) && !TryPickStrollSpot(brain, bot, out spot) &&
+            !BotPopulator.TryFindNearestSpot(bot.Map, brain.Home, 3, out spot))
         {
-            var home = brain.Home;
-            var x = home.X + Utility.RandomMinMax(-10, 10);
-            var y = home.Y + Utility.RandomMinMax(-10, 10);
-
-            // Use the real ground height so the path planner doesn't aim inside a hill or building.
-            spot = new Point3D(x, y, bot.Map.GetAverageZ(x, y));
+            spot = brain.Home;
         }
 
         plan.Enqueue(BotStep.WalkTo("strolling around town", bot.Map, spot, 2));
         plan.Enqueue(BotStep.Wait("chatting and watching the world go by", Utility.RandomMinMax(minSeconds, maxSeconds) * 1000));
+    }
+
+    /// <summary>
+    /// A random spot within 10 tiles of home to stroll to: standable, on about home's level
+    /// (not a roof or a cellar), not blocked for this bot, and reachable from home on foot.
+    /// </summary>
+    private static bool TryPickStrollSpot(BotBrain brain, PlayerMobile bot, out Point3D spot)
+    {
+        var map = bot.Map;
+        var home = brain.Home;
+
+        // Home's coordinates only mean something on home's facet.
+        var checkPath = brain.Profile.HomeMap.Equals(map.Name, StringComparison.OrdinalIgnoreCase);
+
+        for (var i = 0; i < 5; i++)
+        {
+            var x = home.X + Utility.RandomMinMax(-10, 10);
+            var y = home.Y + Utility.RandomMinMax(-10, 10);
+
+            if (!BotPopulator.TryFindSpot(map, x, y, home.Z, 1, out spot) || Math.Abs(spot.Z - home.Z) > 10 ||
+                brain.IsGoalBlocked(map, spot))
+            {
+                continue;
+            }
+
+            // MovementPath always starts where the mobile stands, so ask the pathfinder directly
+            // for a route from home. The spot is within 11 tiles, inside its 38-tile search box.
+            if (checkPath && !Utility.InRange(home, spot, 1))
+            {
+                var alg = BitmapAStarAlgorithm.Instance;
+
+                if (!alg.CheckCondition(bot, map, home, spot) || !(alg.Find(bot, map, home, spot)?.Length > 0))
+                {
+                    continue;
+                }
+            }
+
+            return true;
+        }
+
+        spot = default;
+        return false;
+    }
+
+    /// <summary>
+    /// A waypoint of <paramref name="kind"/> for this bot, skipping goals it recently failed to
+    /// reach. <paramref name="allBlocked"/> is true when there are waypoints of that kind but
+    /// every one is blocked for this bot.
+    /// </summary>
+    private static bool FindWaypoint(BotBrain brain, PlayerMobile bot, string kind, out Point3D point, out bool allBlocked)
+    {
+        var map = bot.Map;
+
+        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), out point))
+        {
+            allBlocked = false;
+            return true;
+        }
+
+        allBlocked = BotWaypoints.TryFind(kind, map, brain.Home, out _);
+        return false;
     }
 
     // =================================================================================

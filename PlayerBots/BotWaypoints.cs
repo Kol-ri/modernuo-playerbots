@@ -153,13 +153,21 @@ public static class BotWaypoints
     /// randomly among the 3 closest so 20 miners don't all stand on the same tile.
     /// Returns false if the shard has no waypoint of that kind within range.
     /// </summary>
-    public static bool TryFind(string kind, Map map, Point3D near, out Point3D point)
+    public static bool TryFind(string kind, Map map, Point3D near, out Point3D point) =>
+        TryFind(kind, map, near, null, out point);
+
+    /// <summary>
+    /// As <see cref="TryFind(string, Map, Point3D, out Point3D)"/>, but skips waypoints whose
+    /// location <paramref name="exclude"/> matches (e.g. goals a bot recently failed to reach).
+    /// </summary>
+    public static bool TryFind(string kind, Map map, Point3D near, Predicate<Point3D> exclude, out Point3D point)
     {
         var candidates = new List<(int Dist, Waypoint Wp)>();
 
         foreach (var wp in All)
         {
-            if (!wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map))
+            if (!wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map) ||
+                exclude?.Invoke(wp.Location) == true)
             {
                 continue;
             }
