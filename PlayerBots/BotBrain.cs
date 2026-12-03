@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Server.Items;
 using Server.Logging;
 using Server.Mobiles;
 using Server.PathAlgorithms;
@@ -83,6 +84,7 @@ public sealed class BotBrain
     private long _walkStartedAt;
     private int _walkLegs;
     private bool _sidestepping;            // The current leg is the sidestep after a first give-up
+    private BaseDoor _doorLeg;             // The current leg leads to this closed door, to open it
     private int _goalGiveUps;              // Give-ups on this walk's goal: 1 = sidestepped, 2 = blocked
     private int _bestDist;                 // Closest the bot has been to the current leg...
     private int _ticksSinceBest;           // ...and walking thinks since; no progress for too long = give up
@@ -832,6 +834,7 @@ public sealed class BotBrain
         _walkTicks = 0;
         _legStarts.Clear();
         _sidestepping = false;
+        _doorLeg = null;
         _goalGiveUps = 0;
         _noFastTravel = false;
         _waitingForGoal = false;
@@ -1013,8 +1016,9 @@ public sealed class BotBrain
 
         var legIsGoal = !_sidestepping && _legTarget == goal;
 
-        // Leg points only need to be reached roughly; the goal needs the step's own range.
-        if (_path.Follow(legIsGoal ? range : 2))
+        // Leg points only need to be reached roughly; the goal needs the step's own range, and a
+        // door leg ends next to the door, within reach of it.
+        if (_path.Follow(legIsGoal ? range : _doorLeg != null ? 1 : 2))
         {
             if (legIsGoal)
             {
@@ -1027,6 +1031,12 @@ public sealed class BotBrain
             else
             {
                 _sidestepping = false;
+
+                if (_doorLeg != null)
+                {
+                    LogWalk(bot, BotDoors.TryOpen(bot, _doorLeg) ? "opened a door" : "door leg: could not open the door");
+                    _doorLeg = null;
+                }
 
                 if (!_escapingSight && NoHeadway(bot, goal) && CanEscapeSight(bot, goal))
                 {
@@ -1111,10 +1121,127 @@ public sealed class BotBrain
     private void SetLeg(PlayerMobile bot, Point3D leg)
     {
         _legTarget = leg;
-        _path = new PathFollower(bot, leg);
+        _path = new PathFollower(bot, leg) { Mover = (d, _) => StepOrOpenDoor(bot, d) };
         _bestDist = BotEconomy.Distance(bot.Location, leg);
         _ticksSinceBest = 0;
         _walkLegs++;
+    }
+
+    /// <summary>
+    /// One walking step. A step blocked by a closed door the bot may open (BotDoors.MayOpen)
+    /// opens it, as a player would, and steps through: ModernUO's pathfinder plans through
+    /// doors only for creatures that can open them, so bots open them as they meet them.
+    /// </summary>
+    private MoveResult StepOrOpenDoor(PlayerMobile bot, Direction d)
+    {
+        if (bot.Move(d))
+        {
+            return MoveResult.Success;
+        }
+
+        if (!BotConfig.OpenDoors)
+        {
+            return MoveResult.Blocked;
+        }
+
+        var x = bot.X;
+        var y = bot.Y;
+        Movement.Movement.Offset(d, ref x, ref y);
+
+        if (BotDoors.ClosedDoorAt(bot.Map, x, y, bot.Z) is not { } door || !BotDoors.TryOpen(bot, door))
+        {
+            return MoveResult.Blocked;
+        }
+
+        LogWalk(bot, "opened a door");
+        return bot.Move(d) ? MoveResult.Success : MoveResult.Blocked;
+    }
+
+    // Door legs: how far to look for a door, and how many doors get a pathfinder check.
+    private const int DoorSearchTiles = 12;
+    private const int MaxDoorPathChecks = 2;
+
+    // The four tiles beside a door, where a bot stands to open it.
+    private static readonly Direction[] DoorSides = { Direction.North, Direction.East, Direction.South, Direction.West };
+
+    /// <summary>
+    /// No leg has a path: perhaps a closed door is in the way (the pathfinder treats it as a
+    /// wall). Picks the nearest closed door within DoorSearchTiles that the bot may open and
+    /// can walk up to, and the tile beside it on the bot's side; at most MaxDoorPathChecks
+    /// pathfinder runs. The door is opened when the leg is reached.
+    /// </summary>
+    private bool TryChooseDoorLeg(PlayerMobile bot, out Point3D leg, out BaseDoor door)
+    {
+        leg = default;
+        door = null;
+
+        var map = bot.Map;
+
+        if (!BotConfig.OpenDoors || map == null || map == Map.Internal)
+        {
+            return false;
+        }
+
+        var from = bot.Location;
+        BaseDoor tried = null;
+
+        for (var check = 0; check < MaxDoorPathChecks; check++)
+        {
+            BaseDoor nearest = null;
+            var nearestDist = int.MaxValue;
+
+            foreach (var d in map.GetItemsInRange<BaseDoor>(from, DoorSearchTiles))
+            {
+                var dist = BotEconomy.Distance(from, d.Location);
+
+                if (d != tried && dist < nearestDist && !d.Open && Math.Abs(d.Z - from.Z) <= ArriveZ && BotDoors.MayOpen(bot, d))
+                {
+                    nearest = d;
+                    nearestDist = dist;
+                }
+            }
+
+            if (nearest == null)
+            {
+                return false;
+            }
+
+            tried = nearest;
+
+            // The side of the door nearest the bot that a bot can stand on.
+            var best = Point3D.Zero;
+            var bestDist = int.MaxValue;
+
+            for (var i = 0; i < DoorSides.Length; i++)
+            {
+                var x = nearest.X;
+                var y = nearest.Y;
+                Movement.Movement.Offset(DoorSides[i], ref x, ref y);
+
+                var side = new Point3D(x, y, nearest.Z);
+                var dist = BotEconomy.Distance(from, side);
+
+                if (dist < bestDist && map.CanFit(x, y, nearest.Z, 16, false, false))
+                {
+                    best = side;
+                    bestDist = dist;
+                }
+            }
+
+            if (bestDist == int.MaxValue)
+            {
+                continue;
+            }
+
+            if (bestDist == 0 || new MovementPath(bot, best).Success)
+            {
+                leg = best;
+                door = nearest;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -1127,6 +1254,8 @@ public sealed class BotBrain
     /// </summary>
     private Point3D ChooseLeg(PlayerMobile bot, Point3D goal)
     {
+        _doorLeg = null;
+
         if (_escapingSight && TryChooseEscapeLeg(bot, out var away))
         {
             return away;
@@ -1208,7 +1337,16 @@ public sealed class BotBrain
 
         if (!found)
         {
-            LogWalk(bot, "no reachable leg, walking straight");
+            if (TryChooseDoorLeg(bot, out var doorLeg, out var door))
+            {
+                result = doorLeg;
+                _doorLeg = door;
+                LogWalk(bot, $"no reachable leg, walking to the door at {door.Location}");
+            }
+            else
+            {
+                LogWalk(bot, "no reachable leg, walking straight");
+            }
         }
 
         if (_legStarts.Count >= MaxLegStarts)

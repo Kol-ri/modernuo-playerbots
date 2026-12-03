@@ -1,0 +1,78 @@
+// =====================================================================================
+//  PlayerBots / BotDoors.cs
+//
+//  Bots open doors the way players do. ModernUO's pathfinder plans through doors only for
+//  creatures that can open them (BaseCreature.CanOpenDoors), so a bot is walled in by any
+//  closed door unless it opens it. The rules a player has apply:
+//    - a locked door stays shut, unless the bot owns or co-owns its house and could open it
+//      as a player could (key in its pack, or locked doors usable from inside);
+//    - a house door opens only for the house's owner or a co-owner.
+//  Game thread only.
+// =====================================================================================
+
+using Server.Items;
+using Server.Multis;
+
+namespace Server.PlayerBots;
+
+public static class BotDoors
+{
+    /// <summary>The closed door on tile (<paramref name="x"/>, <paramref name="y"/>) in the way of a mobile standing at <paramref name="z"/>, or null.</summary>
+    public static BaseDoor ClosedDoorAt(Map map, int x, int y, int z)
+    {
+        if (map == null || map == Map.Internal)
+        {
+            return null;
+        }
+
+        foreach (var item in map.GetItemsAt(x, y))
+        {
+            if (item is BaseDoor { Open: false, Deleted: false } door && door.Z + door.ItemData.Height > z && z + 16 > door.Z)
+            {
+                return door;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Would <paramref name="bot"/> be allowed to open <paramref name="door"/>, by the rules a
+    /// player has? False whenever playerBots.openDoors is off. Staff (a GM standing in for a
+    /// bot in [BotCheckWaypoints) count as a bot that owns no house.
+    /// </summary>
+    public static bool MayOpen(Mobile bot, BaseDoor door)
+    {
+        if (!BotConfig.OpenDoors || bot == null || door == null || door.Deleted || door.Open)
+        {
+            return false;
+        }
+
+        var house = door is BaseHouseDoor houseDoor ? houseDoor.FindHouse() : BaseHouse.FindHouseAt(door);
+        var ownsHouse = house != null && bot.AccessLevel == AccessLevel.Player && (house.IsOwner(bot) || house.IsCoOwner(bot));
+
+        if (house != null && !ownsHouse)
+        {
+            return false;
+        }
+
+        if (door.Locked && door.UseLocks())
+        {
+            return ownsHouse && (Key.ContainsKey(bot.Backpack, door.KeyValue) || door.IsInside(bot));
+        }
+
+        return true;
+    }
+
+    /// <summary>Opens <paramref name="door"/> for <paramref name="bot"/> as a player double-click would, if it may. True if the door is now open.</summary>
+    public static bool TryOpen(Mobile bot, BaseDoor door)
+    {
+        if (!MayOpen(bot, door) || !bot.InRange(door.GetWorldLocation(), 2))
+        {
+            return false;
+        }
+
+        door.Use(bot);
+        return door.Open;
+    }
+}

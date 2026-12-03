@@ -297,9 +297,11 @@ holds what you override.
 | `walkStuckSeconds` | `10` | A walk gives up when it has not got a tile closer in this long (counted in think ticks, like `walkTimeoutSeconds`); the bot sidesteps and tries once more. A bot a player sees, stuck on the way to a goal more than `farTravelTiles` away, walks out of sight instead and fast-travels. |
 | `walkBlockMinutes` | `10` | A goal a bot still could not reach after sidestepping, or that stayed watched too long, is skipped by that bot for this long. |
 | `walkLog` | `false` | Logs one line per walk event, with the step it belongs to (see "Walking and travel" for the lines). For diagnosing pathing. |
+| `openDoors` | `true` | Bots open closed doors in their way, by player rules: never a locked door, and a house door only in a house the bot owns or co-owns. Off = doors are walls to bots (and count as walls in the walk-away test). See "Walking and travel". |
 | `vendorSearchRange` | `80` | How far from home to look for vendors, bankers and player shops. |
 | `maxWorkDistance` | `800` | How far from home a waypoint may be. |
 | `pickFromAllWaypoints` | `Mine` | Waypoint kinds picked from every waypoint in range, not the 3 nearest. |
+| `waypointSpreadTiles` | `40` | Other kinds pick among the 3 nearest waypoints, but only those at most this many tiles farther than the nearest, so a town with one hangout or forge doesn't send its bots to the next town. |
 | `goldPayoutPercent` | `100` | Scales all gold bots earn. The main lever against inflation. |
 | `workCycleSeconds` | `12` | One mining swing / craft / hunt round. |
 | `minerCyclesPerTrip` | `12` | |
@@ -338,7 +340,7 @@ A new bot rolls Str, Dex and Int within its job's range, shaped by its skills th
 real player's stats would be, then starts with full hits, stamina and mana. The ranges are
 part of the job templates (`PlayerBots/BotPopulator.cs`), like skills and gold. Every
 stat is at most 100, each job's maximums sum to 225 or less, and the body's stat cap is
-enforced on top. A bot made with `[BotCreate` and a job that has no template gets no stats.
+enforced on top. `[BotCreate` refuses a job that has no template.
 A stat can end one point above its range straight away: setting stats starts ModernUO's
 regeneration timers, whose passive Focus and Meditation checks can gain a stat, as they
 do for any player.
@@ -437,9 +439,10 @@ end:
 
 **Where bots are put.** Every place a bot is put (spawning, `[BotCreate`, homes, rescues,
 fast travel, approach spots, revival at a healer, a companion catching up with its master) must be a
-spot the bot can stand on and walk away from: the movement rules real steps use must reach at
-least 12 tiles from it. A tile inside a building's wall or a sealed nook fails, even though a
-mobile fits there. Spots on a roof above the place asked for are not used.
+spot the bot can stand on and walk away from: the movement rules real steps use must reach a
+tile 12 tiles away from it, through doors the bot may open (see "Doors"). A tile inside a
+building's wall, a sealed nook, or a room whose only ways out are locked doors fails, even
+though a mobile fits there. Spots on a roof above the place asked for are not used.
 
 - A bot that stays put where it can't walk away from is rescued (checked every 30 s; two
   failed checks in a row).
@@ -449,6 +452,12 @@ mobile fits there. Spots on a roof above the place asked for are not used.
   bot if there is none.
 - `[BotCheckWaypoints` reports waypoints a bot can't walk away from, and `fix` removes them.
 
+**Doors.** ModernUO's pathfinder treats a closed door as a wall for anyone who can't open it, so
+bots open doors like players (`openDoors`): a step blocked by a closed door opens it and goes
+through, and a bot that finds no path at all walks to the nearest closed door it may open
+(within 12 tiles) and opens it. Bots never open a locked door, and open a house door only in a
+house they own or co-own. Doors close again on their own.
+
 **Walk log.** With `walkLog` on, each event is one line, with the step in brackets:
 `PlayerBots walk: <name> <event> (<step>): <from> -> <goal>, <legs> legs, <seconds>s, now at <location>`.
 
@@ -456,7 +465,10 @@ mobile fits there. Spots on a roof above the place asked for are not used.
 |---|---|
 | `arrived`, `arrived (fast travel)` | At the goal. |
 | `arrived (close enough)` | Gave up within a few tiles of the goal, having got closer. |
+| `no reachable leg, walking to the door at (x, y, z)` | No leg passed the pathfinder, but a closed door the bot may open is near: it walks up to the door. |
 | `no reachable leg, walking straight` | No leg passed the pathfinder; the straight leg it is. |
+| `opened a door` | The bot opened a closed door in its way (a step into it, or the end of a door leg). |
+| `door leg: could not open the door` | The door leg ended, but the door could not be opened (it was locked meanwhile, or is out of reach). |
 | `sidestep` | First give-up: stepping aside to try again. |
 | `blocked` | Second give-up: the goal (or NPC) is skipped for `walkBlockMinutes`. |
 | `blocked (goal recently unreachable)` | The plan went to a blocked goal; dropped. |
@@ -595,7 +607,7 @@ once per kind of creature and master, and every gain is logged.
 |---|---|---|
 | `[BotList` | GameMaster | Shows the PlayerBots version and lists active bots: job, location, facet. |
 | `[GoBot` | GameMaster | Teleports you to the nearest active bot. Only with `devCommands`. |
-| `[BotCreate <name> [job]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. |
+| `[BotCreate <name> [job]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. Names are one word; an unknown job is refused, with the list of jobs. |
 | `[BotPopulate <count> [here [radius]]` | GameMaster | Creates many bots over the spawn points, or around you. |
 | `[BotDelete <name>` | GameMaster | Deletes a bot and its body. |
 | `[BotUnstick [range]` | GameMaster | Sends bots near you home. |
