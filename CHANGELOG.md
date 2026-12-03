@@ -6,6 +6,8 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+## v1.7.0 (2026-12-03)
+
 - Doors: bots open closed doors in their way the way players do (`playerBots.openDoors`,
   true): a step blocked by a door opens it, and a bot that finds no path walks to the nearest
   door it may open. Bots never open a locked door, and open a house door only in a house they
