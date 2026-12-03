@@ -1,20 +1,20 @@
-# modernuo-playerbots
+# modernuo-shardfolk
 
-Player-bot module for ModernUO. It has no project file of its own: it is compiled as part
+Shardfolk (formerly PlayerBots): a player-bot module for ModernUO. It has no project file of its own: it is compiled as part
 of `UOContent.dll` from inside a ModernUO checkout, usually as the git submodule at
-`Projects/UOContent/Custom/PlayerBots`. Build, run and test it from that checkout, and
+`Projects/UOContent/Custom/Shardfolk`. Build, run and test it from that checkout, and
 follow ModernUO's own `CLAUDE.md` and `dev-docs/` (code standards, threading model) for
 everything in it. A shard's `CLAUDE.md` may add its own rules on how it runs and publishes.
 
 ## Structure rules
 
-- `PlayerBots/` is the core and must build and run with no add-on present. It never names
+- `Shardfolk/` is the core and must build and run with no add-on present. It never names
   an add-on type; add-ons reach it only through `IBotAddon` / `BotAddons` and the public
   members of `BotBrain` and `BotManager`.
-- Each add-on lives in its own `PlayerBots.<Name>/` folder, depends only on the core,
-  registers from its own `Configure()`, and has a `playerBots.<name>.enabled` setting.
+- Each add-on lives in its own `Shardfolk.<Name>/` folder, depends only on the core,
+  registers from its own `Configure()`, and has a `shardfolk.<name>.enabled` setting.
 - No shard-specific values in code: every tunable is read from `modernuo.json`
-  (`playerBots.*`, `playerBots.<addon>.*`) with a generic default, and is listed in
+  (`shardfolk.*`, `shardfolk.<addon>.*`) with a generic default, and is listed in
   `README.md`. Read settings with `ServerConfiguration.GetSetting` (never
   `GetOrUpdateSetting`, which writes defaults into the shard's config). Where a facet is
   needed and none is known, use `BotConfig.DefaultFacet`, never a hard-coded map.
@@ -26,7 +26,7 @@ everything in it. A shard's `CLAUDE.md` may add its own rules on how it runs and
 
 Nothing a running shard writes belongs in this repository: `bots.json` and its copies
 (`bots.json.bak`, `bots.json.tmp`, `bots.json.broken-*`), profile snapshots
-(`Backups/PlayerBots/`), `spawnpoints.json`, `waypoints.json`, world saves, logs and
+(`Backups/Shardfolk/`), `spawnpoints.json`, `waypoints.json`, world saves, logs and
 `modernuo.json`. They describe one shard's world, and the defaults in code must work without
 them.
 
@@ -48,9 +48,9 @@ them.
 
 The module is committed and pushed **first**, the shard second:
 
-1. In the submodule (`Projects/UOContent/Custom/PlayerBots`): commit on the module branch
+1. In the submodule (`Projects/UOContent/Custom/Shardfolk`): commit on the module branch
    and `git push origin <branch>`.
-2. In the shard: `git add Projects/UOContent/Custom/PlayerBots` (the submodule pointer)
+2. In the shard: `git add Projects/UOContent/Custom/Shardfolk` (the submodule pointer)
    and commit.
 
 A shard commit must never point at a module commit that has not been pushed, or other
@@ -64,9 +64,9 @@ Versions are `vMAJOR.MINOR.PATCH`:
 - **MINOR**: new features, settings or commands; existing shards keep working unchanged.
 - **MAJOR**: existing shards must change their config, or something was removed or renamed.
 
-The version lives in `PlayerBots/BotVersion.cs` (`BotVersion.Version`), in the newest
+The version lives in `Shardfolk/BotVersion.cs` (`BotVersion.Version`), in the newest
 version heading of `CHANGELOG.md`, and in the annotated tag `vX.Y.Z` on `main`. The server
-logs `PlayerBots X.Y.Z loaded` at start-up and `[BotList` shows it.
+logs `Shardfolk X.Y.Z loaded` at start-up and `[BotList` shows it.
 
 A release:
 
@@ -76,12 +76,20 @@ A release:
    `## vX.Y.Z (YYYY-MM-DD)`, add a fresh empty `## Unreleased` above it, commit as
    `Release vX.Y.Z`, and push `dev`.
 3. **Check it runs**: rebuild a shard on that commit and check its log shows
-   `PlayerBots X.Y.Z loaded`.
+   `Shardfolk X.Y.Z loaded`.
 4. **Move `main`**: `git push origin origin/dev:main`. If it is rejected, stop and ask:
    never force it.
 5. **Tag**, once the release is confirmed running: an annotated tag `vX.Y.Z` on `main`
-   whose message is `PlayerBots X.Y.Z` followed by that version's `CHANGELOG.md` entries;
+   whose message is `Shardfolk X.Y.Z` followed by that version's `CHANGELOG.md` entries;
    push it (`git push origin vX.Y.Z`).
 
 Never move, delete or re-push an existing tag. A mistake in a release gets a new PATCH
 version, not a changed tag.
+
+## The PlayerBots name
+
+The module was called PlayerBots up to v1.7.0. Three places still name it on purpose, so
+shards set up before the rename keep working: `ShardfolkSettings` falls back to
+`playerBots.*` keys, `ShardfolkPaths` copies `Data/PlayerBots/` to `Data/Shardfolk/` once,
+and the start-up line says "(formerly PlayerBots)". Keep them unless a MAJOR release drops
+the upgrade path; the CHANGELOG entries for v1.7.0 and earlier keep the old names.

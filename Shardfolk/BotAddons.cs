@@ -1,7 +1,7 @@
 // =====================================================================================
-//  PlayerBots / BotAddons.cs
+//  Shardfolk / BotAddons.cs
 //
-//  The extension point for optional add-ons (e.g. PlayerBots.Parties). An add-on
+//  The extension point for optional add-ons (e.g. Shardfolk.Parties). An add-on
 //  implements IBotAddon and calls BotAddons.Register from its own Configure(). The core
 //  only ever calls through this interface, so it builds and runs with no add-on present.
 // =====================================================================================
@@ -9,7 +9,7 @@
 using System.Collections.Generic;
 using Server.Mobiles;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public interface IBotAddon
 {

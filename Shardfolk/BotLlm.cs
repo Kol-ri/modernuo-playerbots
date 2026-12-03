@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotLlm.cs
+//  Shardfolk / BotLlm.cs
 //
 //  Talks to your local LLM (KoboldCpp) over HTTP.
 //
@@ -32,7 +32,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Server.Logging;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public static class BotLlm
 {
@@ -194,7 +194,7 @@ public static class BotLlm
     private const int MaxRawLength = 2000;
 
     // Whole words or phrases that give the game away (or mean the model refused): a reply
-    // containing one is dropped for a canned line. playerBots.llmBlockedWords adds more.
+    // containing one is dropped for a canned line. shardfolk.llmBlockedWords adds more.
     private static readonly string[] BlockedWords = BuildBlockedWords();
 
     private static string[] BuildBlockedWords()

@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotPopulator.cs
+//  Shardfolk / BotPopulator.cs
 //
 //  Bulk-creates bots so you never have to run [BotCreate by hand.
 //
@@ -10,7 +10,7 @@
 //                                        server start (does nothing once the target is met)
 //
 //  SPAWN POINTS
-//  Stored in  Data/PlayerBots/spawnpoints.json. There are none until a GM adds them
+//  Stored in  Data/Shardfolk/spawnpoints.json. There are none until a GM adds them
 //  ([BotAddTownSpawns, [BotAddSpawn). Every candidate tile is checked with
 //  Map.CanSpawnMobile, so a slightly wrong coordinate just skips that attempt instead
 //  of dropping a bot in a wall.
@@ -31,7 +31,7 @@ using System.Text.Json;
 using Server.Logging;
 using Server.Mobiles;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public class SpawnPoint
 {
@@ -66,7 +66,7 @@ public static class BotPopulator
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    private static string SpawnFile => Path.Combine(AppContext.BaseDirectory, "Data", "PlayerBots", "spawnpoints.json");
+    private static string SpawnFile => Path.Combine(ShardfolkPaths.DataDir, "spawnpoints.json");
 
     private static List<SpawnPoint> _spawnPoints;
 
@@ -392,7 +392,7 @@ public static class BotPopulator
         if (here == null && points.Count == 0)
         {
             logger.Warning(
-                "PlayerBots: no spawn points on the facets in playerBots.facets ({Facets}); add them with [BotAddTownSpawns or [BotAddSpawn",
+                "Shardfolk: no spawn points on the facets in shardfolk.facets ({Facets}); add them with [BotAddTownSpawns or [BotAddSpawn",
                 string.Join(", ", BotConfig.Facets)
             );
             return 0;
@@ -433,7 +433,7 @@ public static class BotPopulator
 
                     if (failures == 1 || failures % 10 == 0)
                     {
-                        logger.Warning("PlayerBots: spawn point '{Label}' ({X},{Y}) has no valid tile; edit spawnpoints.json", sp.Label, sp.X, sp.Y);
+                        logger.Warning("Shardfolk: spawn point '{Label}' ({X},{Y}) has no valid tile; edit spawnpoints.json", sp.Label, sp.X, sp.Y);
                     }
 
                     continue;
@@ -455,7 +455,7 @@ public static class BotPopulator
             if (profile != null)
             {
                 created++;
-                logger.Debug("PlayerBots: spawned {Name} ({Job}) at {Where}", profile.Name, profile.Job, where);
+                logger.Debug("Shardfolk: spawned {Name} ({Job}) at {Where}", profile.Name, profile.Job, where);
             }
             else
             {
@@ -484,7 +484,7 @@ public static class BotPopulator
         if (missing > 0)
         {
             var made = Populate(missing);
-            logger.Information("PlayerBots: auto-populated {Made}/{Missing} bots (target {Target})", made, missing, target);
+            logger.Information("Shardfolk: auto-populated {Made}/{Missing} bots (target {Target})", made, missing, target);
         }
     }
 

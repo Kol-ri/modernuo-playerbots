@@ -1,20 +1,23 @@
-# modernuo-playerbots
+# Shardfolk
 
 Simulated players for a [ModernUO](https://github.com/modernuo/ModernUO) shard. Bots are
 real `PlayerMobile` characters that live in the world: they have jobs, walk between
 towns, mines, forges and dungeons, trade with NPC and player vendors, die and get
 resurrected, and chat with nearby players, optionally through a local LLM (KoboldCpp).
 
+**Formerly PlayerBots.** Up to v1.7.0 this module was called PlayerBots
+(`Kol-ri/modernuo-playerbots`, which now redirects here). See "Upgrading from PlayerBots".
+
 ## Parts
 
 | Folder | What it does | Depends on |
 |---|---|---|
-| `PlayerBots/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, mage, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO, plus a one-file patch so dying bots become ghosts (recommended) |
-| `PlayerBots.Parties/` (add-on) | Players invite bots into their party; a bot with combat skill joins as a companion that follows, fights, heals and takes orders. | the core, plus a two-file ModernUO patch |
-| `PlayerBots.<Name>/` (add-ons) | Optional behaviour that plugs into the core. Each add-on lives in its own folder and is switched on or off with its own setting. | the core |
+| `Shardfolk/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, mage, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO, plus a one-file patch so dying bots become ghosts (recommended) |
+| `Shardfolk.Parties/` (add-on) | Players invite bots into their party; a bot with combat skill joins as a companion that follows, fights, heals and takes orders. | the core, plus a two-file ModernUO patch |
+| `Shardfolk.<Name>/` (add-ons) | Optional behaviour that plugs into the core. Each add-on lives in its own folder and is switched on or off with its own setting. | the core |
 
 The core never references an add-on. An add-on implements `IBotAddon`
-(`PlayerBots/BotAddons.cs`) and registers itself from its `Configure()`. That interface
+(`Shardfolk/BotAddons.cs`) and registers itself from its `Configure()`. That interface
 lets it take a bot's think tick, see player speech first, drive a bot with
 `BotBrain.TakeControl`/`ReleaseControl`, react to a bot being removed, and add text to
 `[BotList`. Deleting an add-on's folder removes it completely.
@@ -46,14 +49,14 @@ lets it take a bot's think tick, see player speech first, drive a bot with
 From the root of a ModernUO checkout, with the server stopped:
 
 ```sh
-git submodule add -b main https://github.com/Kol-ri/modernuo-playerbots Projects/UOContent/Custom/PlayerBots
-git apply Projects/UOContent/Custom/PlayerBots/patches/modernuo-bot-death.patch
-git apply Projects/UOContent/Custom/PlayerBots/patches/modernuo-party-invite.patch
+git submodule add -b main https://github.com/Kol-ri/modernuo-shardfolk Projects/UOContent/Custom/Shardfolk
+git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-death.patch
+git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-party-invite.patch
 dotnet build Projects/Application/Application.csproj -c Release
 cd Distribution && dotnet ModernUO.dll
 ```
 
-The log shows `PlayerBots X.Y.Z loaded` and `PlayerBots: add-on PlayerBots.Parties loaded`.
+The log shows `Shardfolk X.Y.Z loaded` and `Shardfolk: add-on Shardfolk.Parties loaded`.
 Then, in game with an Owner account (the one ModernUO offers to create at first start):
 
 1. **A new ModernUO world is empty**: no NPCs, no forges. Bots find their towns, vendors,
@@ -63,13 +66,13 @@ Then, in game with an Owner account (the one ModernUO offers to create at first 
    - `[GenerateSpawners Data/Spawns/shared/**/*.json`, plus the spawner folder for your
      expansion: `Data/Spawns/post-uoml/**/*.json` or `Data/Spawns/uoml/**/*.json` (see
      ModernUO's documentation for which one fits your era).
-2. `[BotAutoWaypoints`: waypoints on every facet in `playerBots.facets` (default Felucca
+2. `[BotAutoWaypoints`: waypoints on every facet in `shardfolk.facets` (default Felucca
    and Trammel).
 3. `[BotAddTownSpawns`: spawn points at every town on the facet you stand on. Run it once
-   on each facet in `playerBots.facets`.
+   on each facet in `shardfolk.facets`.
 4. `[BotPopulate 10`: ten bots spread over those spawn points.
 
-Bots freeze while no player is online (`playerBots.pauseWhenEmpty`). A bot whose job finds
+Bots freeze while no player is online (`shardfolk.pauseWhenEmpty`). A bot whose job finds
 nothing near its home (no mine, no reagent vendor) logs a warning naming what is missing.
 
 No LLM server is needed: without one, bots answer with canned lines (see `llmEnabled` and
@@ -79,22 +82,22 @@ detail.
 ## Install
 
 Everything goes under `Projects/UOContent/` so it compiles into `UOContent.dll`. The
-usual place is `Projects/UOContent/Custom/PlayerBots`.
+usual place is `Projects/UOContent/Custom/Shardfolk`.
 
 ### Core only
 
 ```sh
 # As a git submodule (recommended)
-git submodule add -b main https://github.com/Kol-ri/modernuo-playerbots Projects/UOContent/Custom/PlayerBots
-# or copy the repository there, keeping only the PlayerBots/ folder
+git submodule add -b main https://github.com/Kol-ri/modernuo-shardfolk Projects/UOContent/Custom/Shardfolk
+# or copy the repository there, keeping only the Shardfolk/ folder
 ```
 
-Delete or leave out any `PlayerBots.*` add-on folders you do not want: a folder that is
+Delete or leave out any `Shardfolk.*` add-on folders you do not want: a folder that is
 not there is not compiled. Apply the bot death patch (see "Bot death patch"; without it a
 bot that dies is deleted), then build and start the server. From the ModernUO root:
 
 ```sh
-git apply Projects/UOContent/Custom/PlayerBots/patches/modernuo-bot-death.patch
+git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-death.patch
 dotnet build Projects/Application/Application.csproj -c Release
 cd Distribution && dotnet ModernUO.dll
 ```
@@ -107,35 +110,35 @@ patches first (`git apply -R ...`).
 
 ### Core + add-ons
 
-Keep the add-on folders next to `PlayerBots/`, apply any ModernUO patch the add-on's
+Keep the add-on folders next to `Shardfolk/`, apply any ModernUO patch the add-on's
 section below asks for, and rebuild. Each add-on has an `enabled` setting, so you can
 turn it off without removing its files.
 
-For core + `PlayerBots.Parties`, from the ModernUO root, apply both patches:
+For core + `Shardfolk.Parties`, from the ModernUO root, apply both patches:
 
 ```sh
-git apply Projects/UOContent/Custom/PlayerBots/patches/modernuo-bot-death.patch
-git apply Projects/UOContent/Custom/PlayerBots/patches/modernuo-party-invite.patch
+git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-death.patch
+git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-party-invite.patch
 dotnet build Projects/Application/Application.csproj -c Release
 ```
 
-The start-up log then shows `PlayerBots: add-on PlayerBots.Parties loaded`.
+The start-up log then shows `Shardfolk: add-on Shardfolk.Parties loaded`.
 
 ### First run
 
 1. Log in with a GameMaster (or higher) account. On a new shard, generate the world first
    (see "Quick start", step 1): `[BotAutoWaypoints` builds from the NPCs and forges in it.
 2. `[BotAutoWaypoints` (Administrator) creates Hangout, Forge, Mine and Dungeon waypoints
-   on every facet in `playerBots.facets`.
+   on every facet in `shardfolk.facets`.
 3. On each facet, `[BotAddTownSpawns` adds a spawn point at every town.
-4. `[BotPopulate 20` creates bots, or set `playerBots.autoPopulateTarget` to keep a
+4. `[BotPopulate 20` creates bots, or set `shardfolk.autoPopulateTarget` to keep a
    population topped up at start-up.
 5. `[BotCheckWaypoints` reports waypoints bots cannot use; `[BotCheckWaypoints fix` removes
    or narrows them.
 
 ### Data files
 
-Written to `Distribution/Data/PlayerBots/` (next to `ModernUO.dll`):
+Written to `Distribution/Data/Shardfolk/` (next to `ModernUO.dll`):
 
 | File | Holds | Written by |
 |---|---|---|
@@ -149,12 +152,12 @@ body without a profile (an *orphan*) stands still forever.
 
 Never commit `bots.json` or any of its copies either: `bots.json.bak`, `bots.json.tmp`,
 `bots.json.broken-<date-time>` (see "Keeping bots.json safe") and the profile snapshots in
-`Distribution/Backups/PlayerBots/`. They hold the same shard-specific profiles. A shard
+`Distribution/Backups/Shardfolk/`. They hold the same shard-specific profiles. A shard
 should gitignore them, for example:
 
 ```gitignore
-/Distribution/Data/PlayerBots/bots.json
-/Distribution/Data/PlayerBots/bots.json.*
+/Distribution/Data/Shardfolk/bots.json
+/Distribution/Data/Shardfolk/bots.json.*
 /Distribution/Backups
 ```
 
@@ -162,7 +165,7 @@ The two can drift apart on their own: `bots.json` is written the moment bots are
 deleted, bodies only at the next world save. A stop without a save (a crash, or stopping
 the server without `[save`) after `[BotDelete`, `[BotDeleteFacet` or `[BotRetireFacet`
 brings the bodies back without their profiles. Start-up logs every orphan it finds, and
-deletes them if `playerBots.removeOrphans` is on; `[BotOrphans` lists them and
+deletes them if `shardfolk.removeOrphans` is on; `[BotOrphans` lists them and
 `[BotOrphans delete` removes them by hand. An orphan is a `PlayerMobile` with no account and
 no `Player` flag that is not in `bots.json`, so a real player's character can never be one.
 Nothing is deleted if `bots.json` was not loaded, has no profiles, or there are at least as
@@ -179,24 +182,76 @@ like any change, only lasts once the world has been saved.
   file system (an NFS/SMB share, a FUSE or pooled-disk mount mapped into a container),
   check that it is before trusting it.
 - **Saved with every world save.** Each world save writes the profiles as they are at that
-  moment to `bots.json` and, unless `playerBots.profileBackups` is 0, to
-  `Distribution/Backups/PlayerBots/bots-<date-time>.json`, keeping the newest
-  `playerBots.profileBackups` (default 20). Both are written after the save, off the game
+  moment to `bots.json` and, unless `shardfolk.profileBackups` is 0, to
+  `Distribution/Backups/Shardfolk/bots-<date-time>.json`, keeping the newest
+  `shardfolk.profileBackups` (default 20). Both are written after the save, off the game
   loop, so profiles and bodies can be restored from the same point in time. A normal
   shutdown writes `bots.json` once more.
 - **Falling back.** If `bots.json` cannot be read at start-up, it is copied to
   `bots.json.broken-<date-time>`, `bots.json.bak` is loaded instead and put back as
   `bots.json`, and a warning is logged.
 - **Read-only mode.** If neither can be read, or both are missing while bot bodies exist in
-  the world, PlayerBots starts read-only: no bots run, nothing creates bots (auto-populate
+  the world, Shardfolk starts read-only: no bots run, nothing creates bots (auto-populate
   is skipped and `[BotCreate`, `[BotPopulate`, `[BotDelete`, `[BotDeleteFacet`,
   `[BotRetireFacet` and `[BotResetFacet` are refused), no profile file or snapshot is
   written, and the log says why. Nothing is overwritten. Otherwise new bots would be written
   over the profiles that could not be read, and those would be lost.
 
 To recover: stop the server, copy the snapshot taken with the world save you are running
-(or the one you restore) to `Data/PlayerBots/bots.json`, and start it. Edit `bots.json` only
+(or the one you restore) to `Data/Shardfolk/bots.json`, and start it. Edit `bots.json` only
 while the server is stopped, and keep a copy: one JSON mistake makes the file unreadable.
+
+## Upgrading from PlayerBots
+
+v2.0.0 renamed the module. **Nothing has to be done**: an existing shard keeps its bots,
+profiles, waypoints, spawn points and settings.
+
+- **World save**: the module adds no types to it, so the save loads unchanged.
+- **Data**: on the first start, if `Distribution/Data/Shardfolk/` does not exist and
+  `Distribution/Data/PlayerBots/` does, the whole folder is copied across and the log says
+  so. `Data/PlayerBots/` is left untouched, as a backup, and is not read again. Profile
+  snapshots are written to `Distribution/Backups/Shardfolk/` from now on; older ones stay in
+  `Distribution/Backups/PlayerBots/`.
+- **Settings**: every `shardfolk.*` key falls back to the matching `playerBots.*` key, so an
+  old `modernuo.json` keeps working. While any old key is set, start-up logs one warning
+  listing them. A `shardfolk.*` key wins over its old one, which is then reported as ignored.
+- **Commands** are unchanged (`[BotList`, `[BotCreate`, ...).
+- **Code**: the namespace is now `Server.Shardfolk` and the folders are `Shardfolk/` and
+  `Shardfolk.Parties/`. Code of your own that uses the module needs `using Server.Shardfolk;`,
+  and the two ModernUO patches change in the same way (see below).
+
+To upgrade a shard that has the module as a submodule at
+`Projects/UOContent/Custom/PlayerBots`, with the server stopped and after backing up
+`Distribution/Saves` and `Distribution/Data/PlayerBots`:
+
+```sh
+git submodule set-url Projects/UOContent/Custom/PlayerBots https://github.com/Kol-ri/modernuo-shardfolk.git
+git -C Projects/UOContent/Custom/PlayerBots fetch origin
+git -C Projects/UOContent/Custom/PlayerBots checkout origin/main
+git mv Projects/UOContent/Custom/PlayerBots Projects/UOContent/Custom/Shardfolk
+git submodule sync
+sed -i 's/Server\.PlayerBots/Server.Shardfolk/; s/PlayerBots\.BotManager/Shardfolk.BotManager/; s/installed PlayerBots add-on/installed Shardfolk add-on/' \
+  Projects/UOContent/Mobiles/PlayerMobile.cs Projects/UOContent/Engines/Party/AddPartyTarget.cs "Projects/UOContent/Context Menus/AddToParty.cs"
+dotnet build Projects/Application/Application.csproj -c Release
+```
+
+(Or revert the old patches with `git apply -R` before the update and apply the new ones
+after it.) If you copied the module in instead, delete the old folder and copy the new one
+to `Projects/UOContent/Custom/Shardfolk`: two copies would both compile and both run.
+Other checkouts of your shard that pull this change keep the old folder (git says
+`unable to rmdir`) after `git submodule update --init`: delete it there too.
+Update your shard's `.gitignore` from `Data/PlayerBots` to `Data/Shardfolk` (see "Data files").
+
+The log then shows `Shardfolk 2.0.0 loaded (formerly PlayerBots)`.
+
+**Optional clean-up**, all of it with the server stopped (a running ModernUO can write
+`modernuo.json` back over your edit, and reads it only at start-up anyway):
+
+- Rename the `playerBots.*` keys in `modernuo.json` to `shardfolk.*`, same values (the
+  start-up warning lists them).
+- Keep `Distribution/Data/PlayerBots/` until 2.0.0 has run cleanly through several world
+  saves (each one writes a snapshot to `Distribution/Backups/Shardfolk/`); then delete it.
+  Delete `Distribution/Backups/PlayerBots/` when you no longer need its older snapshots.
 
 ## Uninstall
 
@@ -205,7 +260,7 @@ everything they carry is standard ModernUO items, so the save still loads withou
 module. Bodies left behind, though, stand still forever as characters with no account, so
 remove them first.
 
-1. **Delete the bots**, with the server running: on each facet in `playerBots.facets`,
+1. **Delete the bots**, with the server running: on each facet in `shardfolk.facets`,
    `[BotDeleteFacet confirm` (it deletes every bot on the facet you stand on, active or
    idle). Then run `[BotOrphans`: it should list nothing. If it lists bodies, go to each
    location it gives and remove the body with ModernUO's `[Delete` command
@@ -218,17 +273,17 @@ remove them first.
    into the module and do not build without it. From the ModernUO root:
 
    ```sh
-   git apply -R Projects/UOContent/Custom/PlayerBots/patches/modernuo-party-invite.patch
-   git apply -R Projects/UOContent/Custom/PlayerBots/patches/modernuo-bot-death.patch
+   git apply -R Projects/UOContent/Custom/Shardfolk/patches/modernuo-party-invite.patch
+   git apply -R Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-death.patch
    ```
 
    If a patch no longer reverses cleanly (ModernUO changed those lines since), undo the
    changes by hand: the "Bot death patch" and "Party invite patch" sections list them.
-4. **Remove the module**: `git submodule deinit -f Projects/UOContent/Custom/PlayerBots`
-   and `git rm -f Projects/UOContent/Custom/PlayerBots` (or delete the folder if you
+4. **Remove the module**: `git submodule deinit -f Projects/UOContent/Custom/Shardfolk`
+   and `git rm -f Projects/UOContent/Custom/Shardfolk` (or delete the folder if you
    copied it in).
-5. **Remove its data**, if you do not want to keep it: `Distribution/Data/PlayerBots/`,
-   `Distribution/Backups/PlayerBots/`, and the `playerBots.*` keys in
+5. **Remove its data**, if you do not want to keep it: `Distribution/Data/Shardfolk/`,
+   `Distribution/Backups/Shardfolk/`, and the `shardfolk.*` keys in
    `Distribution/Configuration/modernuo.json`.
 6. Rebuild and start the server.
 
@@ -241,15 +296,16 @@ module back (with its `bots.json`), do step 1, and uninstall again.
 Every setting is optional. Add the ones you want to change to the `"settings"` block of
 `Distribution/Configuration/modernuo.json` (values are strings, like every ModernUO
 setting) and restart. The code only reads these keys, never writes them, so the file only
-holds what you override.
+holds what you override. Keys named `playerBots.*` (from before the rename) are still read; see
+"Upgrading from PlayerBots".
 
 ```json
-"playerBots.facets": "Trammel",
-"playerBots.autoPopulateTarget": "200",
-"playerBots.llmBaseUrl": "http://192.168.1.10:5001/v1",
+"shardfolk.facets": "Trammel",
+"shardfolk.autoPopulateTarget": "200",
+"shardfolk.llmBaseUrl": "http://192.168.1.10:5001/v1",
 ```
 
-### Core (`playerBots.*`)
+### Core (`shardfolk.*`)
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -262,7 +318,7 @@ holds what you override.
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
 | `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see "Job stats") up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
 | `removeOrphans` | `false` | At start-up, delete orphan bot bodies (bodies with no profile, see "Data files") instead of only logging them. Orphans that own a house are kept. |
-| `profileBackups` | `20` | Profile snapshots kept in `Backups/PlayerBots`, one written with every world save (see "Keeping bots.json safe"). 0 = off. |
+| `profileBackups` | `20` | Profile snapshots kept in `Backups/Shardfolk`, one written with every world save (see "Keeping bots.json safe"). 0 = off. |
 | `pauseWhenEmpty` | `true` | Bots freeze while no player is online. |
 | `thinkIntervalMs` | `400` | How often each bot thinks. |
 | `idleThinkMultiplier` | `10` | With no player within `playerNearbyRange`, think this many times less often. 0 = off. |
@@ -338,7 +394,7 @@ existing bots keep theirs. `[BotCreate <name> <job>` picks one.
 
 A new bot rolls Str, Dex and Int within its job's range, shaped by its skills the way a
 real player's stats would be, then starts with full hits, stamina and mana. The ranges are
-part of the job templates (`PlayerBots/BotPopulator.cs`), like skills and gold. Every
+part of the job templates (`Shardfolk/BotPopulator.cs`), like skills and gold. Every
 stat is at most 100, each job's maximums sum to 225 or less, and the body's stat cap is
 enforced on top. `[BotCreate` refuses a job that has no template.
 A stat can end one point above its range straight away: setting stats starts ModernUO's
@@ -350,7 +406,7 @@ do for any player.
 | socialite | 25–40 | 35–50 | 45–65 | Bard skills |
 | crafter | 60–80 | 30–45 | 30–45 | Smithing and mining train Str |
 | merchant | 25–40 | 25–40 | 55–75 | Lore skills train Int |
-| adventurer | 70–90 | 50–70 | 25–40 | Warrior; Str 70+ wears the full `PlayerBots.Parties` companion kit |
+| adventurer | 70–90 | 50–70 | 25–40 | Warrior; Str 70+ wears the full `Shardfolk.Parties` companion kit |
 | mage | 35–50 | 25–40 | 70–90 | Caster; as a companion it wears the leather kit (25 Str at most) |
 | miner | 70–90 | 30–45 | 20–35 | Mining and lumberjacking train Str |
 | builder | 50–70 | 35–50 | 35–50 | Carpentry trains Str, then Dex |
@@ -380,7 +436,7 @@ it when it dies. `patches/modernuo-bot-death.patch` changes `Mobiles/PlayerMobil
 of being deleted, and `Alive` treats its ghost body as dead, so `Resurrect` works.
 `KeepsBodyOnDeath` is true only for bots with a running brain; everything else dies as in
 stock ModernUO. The patch adds nothing to the world save. Without it (or with
-`playerBots.enabled` off), a dying bot is deleted and its profile is dropped at the next
+`shardfolk.enabled` off), a dying bot is deleted and its profile is dropped at the next
 start-up, and a bot saved as a ghost loads as a living, ghost-bodied mobile until the patch
 and module are back; nothing fails at load.
 
@@ -459,7 +515,7 @@ through, and a bot that finds no path at all walks to the nearest closed door it
 house they own or co-own. Doors close again on their own.
 
 **Walk log.** With `walkLog` on, each event is one line, with the step in brackets:
-`PlayerBots walk: <name> <event> (<step>): <from> -> <goal>, <legs> legs, <seconds>s, now at <location>`.
+`Shardfolk walk: <name> <event> (<step>): <from> -> <goal>, <legs> legs, <seconds>s, now at <location>`.
 
 | Event | Meaning |
 |---|---|
@@ -481,7 +537,7 @@ house they own or co-own. Doors close again on their own.
 | `waiting (goal watched)`, `goal clear, fast travelling`, `blocked (goal watched too long)` | No approach spot: waiting for the goal to be unwatched. |
 | `rescue deferred (...)`, `rescue done (...)` | Moving a stuck bot, once nobody sees it. |
 
-## PlayerBots.Parties (add-on)
+## Shardfolk.Parties (add-on)
 
 A player adds a bot to their party with the normal party "Add" (context menu or the party
 target cursor). After 1–3 seconds the bot answers on its own:
@@ -570,7 +626,7 @@ stat total all apply, and tamed, summoned and no-award creatures teach nothing. 
 rated `dangerWarn` or more go into the bot's memory ("Helped Aria bring down a dragon."),
 once per kind of creature and master, and every gain is logged.
 
-### Settings (`playerBots.parties.*`)
+### Settings (`shardfolk.parties.*`)
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -605,7 +661,7 @@ once per kind of creature and master, and every gain is logged.
 
 | Command | Access | What it does |
 |---|---|---|
-| `[BotList` | GameMaster | Shows the PlayerBots version and lists active bots: job, location, facet. |
+| `[BotList` | GameMaster | Shows the Shardfolk version and lists active bots: job, location, facet. |
 | `[GoBot` | GameMaster | Teleports you to the nearest active bot. Only with `devCommands`. |
 | `[BotCreate <name> [job]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. Names are one word; an unknown job is refused, with the list of jobs. |
 | `[BotPopulate <count> [here [radius]]` | GameMaster | Creates many bots over the spawn points, or around you. |
@@ -628,13 +684,13 @@ once per kind of creature and master, and every gain is logged.
 - `main`: stable. What production shards run.
 - `dev`: tested work. A release fast-forwards `main` to it and tags it `vX.Y.Z`; see
   `CHANGELOG.md` for what each version contains. The running version is logged at start-up
-  ("PlayerBots X.Y.Z loaded") and shown by `[BotList`.
+  ("Shardfolk X.Y.Z loaded") and shown by `[BotList`.
 - `feature/<name>`: one per new feature, branched from `dev` and merged back into `dev`
   once it has been tested on a dev shard.
 
 ## Known issues
 
-- **Idle bots die like unpatched ones.** Bots over `playerBots.maxActive` have no running
+- **Idle bots die like unpatched ones.** Bots over `shardfolk.maxActive` have no running
   brain, so `KeepsBodyOnDeath` is false for them: one that dies is deleted, and one saved as
   a ghost loads as a living, ghost-bodied mobile until it gets a brain again (then it is
   resurrected normally).
@@ -649,7 +705,7 @@ Report vulnerabilities privately, never in a public issue: see [`SECURITY.md`](S
 
 Copyright (C) 2026 Kolri
 
-modernuo-playerbots is free software, licensed under the GNU General Public License,
+modernuo-shardfolk is free software, licensed under the GNU General Public License,
 version 3 (GPL-3.0). The full text is in [`LICENSE`](LICENSE).
 
 It is built for [ModernUO](https://github.com/modernuo/ModernUO), which is also licensed

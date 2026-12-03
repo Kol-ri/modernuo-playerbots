@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots.Parties / CompanionGrowth.cs
+//  Shardfolk.Parties / CompanionGrowth.cs
 //
 //  Companions learn from fights. When a creature dies, every companion that damaged it in
 //  the last two minutes gains in the skills it actually used (its weapon skill and Tactics
@@ -9,7 +9,7 @@
 //
 //  How much depends on the danger ratio (CompanionDanger.Ratio, threat / power): nothing
 //  below 0.25, then 0.5 skill points x ratio squared, at most 2.0 per skill per kill, all
-//  scaled by playerBots.parties.growthRate. Skill locks, 100 per skill, the 700 skill total,
+//  scaled by shardfolk.parties.growthRate. Skill locks, 100 per skill, the 700 skill total,
 //  stat locks, 100 per stat and the 225 stat total are respected. Tamed, summoned and
 //  no-award creatures teach nothing, so a player cannot farm growth on their own pets.
 // =====================================================================================
@@ -21,7 +21,7 @@ using Server.Items;
 using Server.Logging;
 using Server.Mobiles;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public static class CompanionGrowth
 {
@@ -141,7 +141,7 @@ public static class CompanionGrowth
 
         var text = string.Join(", ", changes);
         logger.Information(
-            "PlayerBots: {Bot} learned from {Creature} (danger {Ratio:F2}): {Changes}",
+            "Shardfolk: {Bot} learned from {Creature} (danger {Ratio:F2}): {Changes}",
             bot.Name, foe.Name, ratio, text
         );
         return text;

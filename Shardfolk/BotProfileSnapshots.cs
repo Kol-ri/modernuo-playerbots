@@ -1,12 +1,12 @@
 // =====================================================================================
-//  PlayerBots / BotProfileSnapshots.cs
+//  Shardfolk / BotProfileSnapshots.cs
 //
 //  Saves the bot profiles with every world save and at shutdown. Profiles change all the
 //  time (memory notes, for one) without anything else writing bots.json, so without this
 //  those changes would be lost at every restart.
 //
-//  With each world save, bots.json is rewritten and, if playerBots.profileBackups (default
-//  20) is above 0, a copy goes to Backups/PlayerBots/bots-<save time>.json, the newest that
+//  With each world save, bots.json is rewritten and, if shardfolk.profileBackups (default
+//  20) is above 0, a copy goes to Backups/Shardfolk/bots-<save time>.json, the newest that
 //  many kept, so profiles and bodies can be restored from the same point in time.
 //
 //  Two halves, split by thread:
@@ -31,7 +31,7 @@ using System.Diagnostics;
 using System.Threading;
 using Server.Logging;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public static class BotProfileSnapshots
 {
@@ -71,7 +71,7 @@ public static class BotProfileSnapshots
         if (watch.ElapsedMilliseconds >= 50)
         {
             logger.Warning(
-                "PlayerBots: serializing {Count} profiles for the world save took {Ms} ms on the game loop",
+                "Shardfolk: serializing {Count} profiles for the world save took {Ms} ms on the game loop",
                 BotManager.ProfileCount,
                 watch.ElapsedMilliseconds
             );
@@ -109,7 +109,7 @@ public static class BotProfileSnapshots
         // loop still changes profiles; they are only read on the loop.
         if (Thread.CurrentThread != Core.Thread)
         {
-            logger.Warning("PlayerBots: shutdown off the game loop; bots.json not written (it holds the last world save)");
+            logger.Warning("Shardfolk: shutdown off the game loop; bots.json not written (it holds the last world save)");
             return;
         }
 

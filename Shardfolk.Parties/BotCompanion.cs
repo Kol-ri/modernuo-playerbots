@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots.Parties / BotCompanion.cs
+//  Shardfolk.Parties / BotCompanion.cs
 //
 //  A bot that a real player has added to their party. While it is a companion the bot
 //  stops its job (BotJobs) and this class drives it instead, on its own fast timer:
@@ -39,7 +39,7 @@ using Server.Spells.Sixth;
 using Server.Spells.Third;
 using Server.Targeting;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public enum CompanionStance
 {
@@ -278,7 +278,7 @@ public sealed class BotCompanion
         c._replyViaParty = true;
         c.Reply($"Lead the way, {master.Name}. Say '{FirstName(bot)} help' for orders.");
 
-        logger.Information("PlayerBots: {Name} joined {Master}'s party as a companion", bot.Name, master.Name);
+        logger.Information("Shardfolk: {Name} joined {Master}'s party as a companion", bot.Name, master.Name);
     }
 
     /// <summary>
@@ -315,7 +315,7 @@ public sealed class BotCompanion
                 _brain.Profile.Remember($"Adventured with {Master.Name} for a while.");
             }
 
-            logger.Information("PlayerBots: {Name} is no longer a companion", bot.Name);
+            logger.Information("Shardfolk: {Name} is no longer a companion", bot.Name);
         }
 
         Master = null;
@@ -416,7 +416,7 @@ public sealed class BotCompanion
         catch (Exception ex)
         {
             // Never let one bad tick kill the timer or spam the log every 200 ms.
-            logger.Error(ex, "PlayerBots: companion {Name} failed", bot.Name);
+            logger.Error(ex, "Shardfolk: companion {Name} failed", bot.Name);
             End("Something's wrong... I need to head back to town.");
         }
     }

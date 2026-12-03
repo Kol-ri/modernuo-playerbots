@@ -13,7 +13,7 @@ security problem, and do not post the details anywhere else until a fix is relea
 
 Please include:
 
-- the PlayerBots version (logged at start-up as "PlayerBots X.Y.Z loaded", also shown by
+- the Shardfolk version (logged at start-up as "Shardfolk X.Y.Z loaded", also shown by
   `[BotList`), which add-ons are enabled, and the ModernUO version or commit;
 - the steps to reproduce it, on a clean ModernUO world if you can;
 - the impact: for example gold or item duplication, a crash or hang a player can cause,
@@ -23,7 +23,7 @@ Leave out passwords, account details and server addresses.
 
 ## Response
 
-PlayerBots is a hobby project. Reports are handled on a best-effort basis, with no fixed
+Shardfolk is a hobby project. Reports are handled on a best-effort basis, with no fixed
 timeline for a reply or a fix. A confirmed problem is fixed in a new release and noted in
 `CHANGELOG.md`.
 

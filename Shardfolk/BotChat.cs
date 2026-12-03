@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotChat.cs
+//  Shardfolk / BotChat.cs
 //
 //  Text checks for bot chat: is a bot named in a line, does a line contain a word or
 //  phrase, and what kind of line is it (greeting, thanks, ...). Pure string work with no
@@ -9,7 +9,7 @@
 
 using System;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 /// <summary>What a heard line is about, for picking a canned reply.</summary>
 public enum ChatTopic
