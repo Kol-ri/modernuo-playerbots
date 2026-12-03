@@ -266,7 +266,8 @@ holds what you override.
 | `pauseWhenEmpty` | `true` | Bots freeze while no player is online. |
 | `thinkIntervalMs` | `400` | How often each bot thinks. |
 | `idleThinkMultiplier` | `10` | With no player within `playerNearbyRange`, think this many times less often. 0 = off. |
-| `playerNearbyRange` | `40` | Tiles. |
+| `playerNearbyRange` | `40` | Tiles. A player this near makes bots think at full rate (see `idleThinkMultiplier`). |
+| `playerSightRange` | `24` | Tiles. A player this near can see a bot or a spot: bots never start or end fast travel, get rescued or appear at an approach spot within it. A seen bot on a long trip walks (away from the player if it makes no headway toward its goal) and fast-travels once nobody sees it; one standing in for a fast trip checks every 2 s and starts walking when seen. |
 | `llmEnabled` | `true` | LLM chat. Off = canned lines. `[BotLlm on\|off` overrides it until restart. |
 | `llmBaseUrl` | `http://127.0.0.1:5001/v1` | **KoboldCpp address**: its OpenAI-compatible API root. From inside Docker use the host's LAN IP or the container name, not 127.0.0.1. |
 | `llmModel` | `koboldcpp` | Model name sent in requests; KoboldCpp ignores it. |
@@ -280,13 +281,13 @@ holds what you override.
 | `typingMsPerChar` | `60` | Fake typing delay. |
 | `maxMemoryNotes` | `12` | Remembered events per bot. |
 | `shopRange` | `2` | How close a bot must be to a player vendor to buy. |
-| `farTravelTiles` | `40` | Trips longer than this are fast travel when nobody can see the bot. A bot nobody sees whose goal has a player near it stands still and retries every 15 s instead of walking. |
+| `farTravelTiles` | `40` | Trips longer than this are fast travel when nobody can see the bot. A bot nobody sees whose goal has a player near it fast-travels to a spot just outside `playerSightRange` of everyone, then walks in (see "Walking and travel"); only if there is no such spot does it stand still and retry every 15 s. |
 | `farTravelMsPerTile` | `350` | Fast-travel time per tile. |
-| `walkTimeoutSeconds` | `150` | Give up a walk step and re-plan after this much walking, counted in think ticks (so a bot thinking 1 tick in N gets N times as long; fast-travel waits don't count). A goal that stays watched this long while its bot waits to fast travel is blocked for `walkBlockMinutes`. |
-| `walkLegTiles` | `20` | Walks farther than this go in legs of about this many tiles, each checked with the pathfinder first (it searches only 38 tiles, so keep this well under that). If the straight leg can't be reached, the bot tries turning up to 180°, then 10- and 6-tile legs, and doesn't double back to where an earlier leg started. `0` = no legs. |
-| `walkStuckSeconds` | `10` | A walk gives up when it has not got a tile closer in this long (counted in think ticks, like `walkTimeoutSeconds`); the bot sidesteps and tries once more. |
+| `walkTimeoutSeconds` | `150` | Give up a walk step and re-plan after this much walking, counted in think ticks (so a bot thinking 1 tick in N gets N times as long; fast-travel waits don't count). A goal that stays watched this long while its bot waits (no unseen spot to walk in from) is blocked for `walkBlockMinutes`. |
+| `walkLegTiles` | `20` | Walks farther than this go in legs of about this many tiles, each checked with the pathfinder first (it searches only 38 tiles, so keep this well under that). If the straight leg can't be reached, the bot tries turning up to 180°, then 10- and 6-tile legs, and doesn't double back to where an earlier leg started (after a give-up it may, to back out of a dead end). `0` = no legs. |
+| `walkStuckSeconds` | `10` | A walk gives up when it has not got a tile closer in this long (counted in think ticks, like `walkTimeoutSeconds`); the bot sidesteps and tries once more. A bot a player sees, stuck on the way to a goal more than `farTravelTiles` away, walks out of sight instead and fast-travels. |
 | `walkBlockMinutes` | `10` | A goal a bot still could not reach after sidestepping, or that stayed watched too long, is skipped by that bot for this long. |
-| `walkLog` | `false` | Logs one line per walk outcome (arrived, sidestep, blocked, rescue deferred...). For diagnosing pathing. |
+| `walkLog` | `false` | Logs one line per walk event, with the step it belongs to (see "Walking and travel" for the lines). For diagnosing pathing. |
 | `vendorSearchRange` | `80` | How far from home to look for vendors, bankers and player shops. |
 | `maxWorkDistance` | `800` | How far from home a waypoint may be. |
 | `pickFromAllWaypoints` | `Mine` | Waypoint kinds picked from every waypoint in range, not the 3 nearest. |
@@ -371,6 +372,78 @@ stock ModernUO. The patch adds nothing to the world save. Without it (or with
 `playerBots.enabled` off), a dying bot is deleted and its profile is dropped at the next
 start-up, and a bot saved as a ghost loads as a living, ghost-bodied mobile until the patch
 and module are back; nothing fails at load.
+
+### Walking and travel
+
+Bots never appear, vanish or get moved where a player could see it (the exceptions are GM
+commands such as `[BotUnstick`, and party companions recalling to their master). A player within
+`playerSightRange` (24) of a bot or a spot sees it; `playerNearbyRange` (40) only decides how
+often bots think.
+
+**Walking.** A bot walks with ModernUO's own NPC pathfinder. Walks longer than `walkLegTiles`
+go in legs, each checked with the pathfinder first. A walk that gets no closer for
+`walkStuckSeconds` gives up: the first time the bot sidesteps 3–6 tiles and tries again; the
+second time the goal is blocked for that bot for `walkBlockMinutes` and it plans something
+else. Three blocked walks in a row and it is rescued: moved home (or to a spawn point), once nobody
+can see it.
+A walk that gives up within a few tiles of its goal counts as arrived, but only if it got
+closer on the way; a bot that never moved is stuck. A bot at a goal's X/Y but more than 10 Z
+above or below it (another floor, a roof) has not arrived.
+
+Walks to an NPC (vendor, banker, player vendor) aim at where the NPC stands. A walk that gives
+up blocks the NPC itself, wherever it wanders, and the bot picks another one; if every
+suitable NPC is blocked, it does something else for now.
+
+**Fast travel.** A trip longer than `farTravelTiles` (more than 6 tiles, when no player is within
+`playerNearbyRange`) is fast travel if nobody sees the bot: it stands still for about as long
+as walking would take (`farTravelMsPerTile`), then appears at the goal. Nobody may see either
+end:
+
+- A bot standing in for a fast trip checks every 2 s. When a player sees it, it starts walking.
+- A bot that walks because it is seen fast-travels again as soon as nobody sees it.
+- A seen bot on its way to a far goal that is stuck, or no closer to the goal after 3 legs,
+  stops heading for the goal: its legs lead away from the nearest player until it is out of
+  sight, and then it fast-travels.
+- If players are near the goal, the bot fast-travels to an approach spot instead: about
+  `playerSightRange` + 3 tiles from the goal on its side, out of everyone's sight, standable,
+  and with a path to the goal that the pathfinder can find. From there it walks in. The
+  pathfinder only searches 38 tiles, so with `playerSightRange` above about 35 there are no
+  approach spots. With no approach spot, the bot stands still and tries again every 15 s; a
+  goal still watched after `walkTimeoutSeconds` is blocked.
+
+**Where bots are put.** Every place a bot is put (spawning, `[BotCreate`, homes, rescues,
+fast travel, approach spots, revival at a healer, a companion catching up with its master) must be a
+spot the bot can stand on and walk away from: the movement rules real steps use must reach at
+least 12 tiles from it. A tile inside a building's wall or a sealed nook fails, even though a
+mobile fits there. Spots on a roof above the place asked for are not used.
+
+- A bot that stays put where it can't walk away from is rescued (checked every 30 s; two
+  failed checks in a row).
+- At start-up, a bot whose home can't be walked away from gets a new home at a spawn point,
+  and the log says so.
+- `[BotPopulate` and `[BotCreate` look up to 8 tiles further for a usable spot, and create no
+  bot if there is none.
+- `[BotCheckWaypoints` reports waypoints a bot can't walk away from, and `fix` removes them.
+
+**Walk log.** With `walkLog` on, each event is one line, with the step in brackets:
+`PlayerBots walk: <name> <event> (<step>): <from> -> <goal>, <legs> legs, <seconds>s, now at <location>`.
+
+| Event | Meaning |
+|---|---|
+| `arrived`, `arrived (fast travel)` | At the goal. |
+| `arrived (close enough)` | Gave up within a few tiles of the goal, having got closer. |
+| `no reachable leg, walking straight` | No leg passed the pathfinder; the straight leg it is. |
+| `sidestep` | First give-up: stepping aside to try again. |
+| `blocked` | Second give-up: the goal (or NPC) is skipped for `walkBlockMinutes`. |
+| `blocked (goal recently unreachable)` | The plan went to a blocked goal; dropped. |
+| `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. |
+| `fast-travel cancelled (bot watched)` | A player saw the bot standing in for a fast trip. |
+| `out of sight, fast travelling` | A bot that walked because it was seen is now unseen. |
+| `no headway while watched, leaving sight`, `stuck while watched, leaving sight` | Heading away from the nearest player instead of toward the goal. |
+| `goal watched, travelling to <spot> to walk in` | Fast travel to an approach spot. |
+| `out of sight of the goal, walking in`, `goal watched, walking in` | Walking the rest to a watched goal. |
+| `waiting (goal watched)`, `goal clear, fast travelling`, `blocked (goal watched too long)` | No approach spot: waiting for the goal to be unwatched. |
+| `rescue deferred (...)`, `rescue done (...)` | Moving a stuck bot, once nobody sees it. |
 
 ## PlayerBots.Parties (add-on)
 
@@ -506,7 +579,7 @@ once per kind of creature and master, and every gain is logged.
 | `[BotAddTownSpawns [radius]` | GameMaster | Adds a spawn point at every town on your facet. |
 | `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite). |
 | `[BotListWaypoints` / `[BotRemoveWaypoint <n>` / `[BotClearWaypoints <kind>` | GameMaster | Manage waypoints. |
-| `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint. |
+| `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint: a bot must be able to stand there (not on a roof) and walk away from it. |
 | `[BotLlm [on\|off]` | Administrator | Shows or toggles LLM chat until restart, and any back-off still running. `on` also ends a back-off, e.g. after starting the LLM server. |
 | `[BotDeleteFacet [confirm]` | Administrator | Deletes every bot, active or idle, on your facet. Without `confirm` it only counts. |
 | `[BotOrphans [delete]` | GameMaster (`delete`: Administrator) | Lists bot bodies with no profile (name, serial, location, facet, house owner). `delete` removes them, except house owners; refused if `bots.json` looks broken. |

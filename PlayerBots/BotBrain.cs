@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.Text;
 using Server.Logging;
 using Server.Mobiles;
+using Server.PathAlgorithms;
 
 namespace Server.PlayerBots;
 
@@ -43,6 +44,13 @@ public sealed class BotBrain
     private long _stepStart;
     private long _nextWorkTick;
     private long _travelDoneAt;            // Non-zero while "fast travelling" a long trip
+    private Point3D _travelTo;             // Where the fast travel ends: the goal, or an approach spot
+    private bool _travelApproach;          // _travelTo is out of sight of a watched goal; walk in from there
+    private long _nextTravelSightCheck;    // While "on the road": when to next check whether a player sees the bot
+    private bool _walkedSinceSeen;         // Fast travel was cancelled or never started: really walking for now
+
+    // How often a bot standing in for a fast trip checks for players in sight (ms).
+    private const int TravelSightCheckMs = 2000;
 
     // ---- Walking ------------------------------------------------------------------
     // A walk goes to its goal in legs of up to BotConfig.WalkLegTiles: ModernUO's pathfinder
@@ -52,6 +60,7 @@ public sealed class BotBrain
     private bool _hasWalk;                 // A walk is under way (the fields below describe it)
     private Point3D _walkGoal;
     private Point3D _walkFrom;
+    private Point3D _walkInFrom;           // Where real walking began: _walkFrom, or the approach spot
     private long _walkStartedAt;
     private int _walkLegs;
     private bool _sidestepping;            // The current leg is the sidestep after a first give-up
@@ -59,29 +68,54 @@ public sealed class BotBrain
     private int _bestDist;                 // Closest the bot has been to the current leg...
     private int _ticksSinceBest;           // ...and walking thinks since; no progress for too long = give up
     private int _walkTicks;                // Thinks spent really walking this step; for the walk timeout
-    private bool _noFastTravel;            // Fast travel was cancelled for this step: really walk
+    private bool _noFastTravel;            // Walking in to a watched goal: really walk the rest of this step
+    private bool _escapingSight;           // Watched and getting nowhere: legs lead away from the watchers instead
+    private int _legsSinceCheck;           // Legs since the last headway check...
+    private int _headwayDist;              // ...and the bot's best distance to the goal at those checks
     private bool _waitingForGoal;          // Unwatched bot waiting for players to leave its goal
     private long _goalWatchedSince;
     private long _nextFastTravelTry;
     private int _giveUps;                  // Consecutive blocked walks; detects a truly wedged bot
     private long _nextEmbedCheck;          // When to next check the bot isn't buried in terrain
-    private int _embeddedChecks;           // Consecutive checks that found it buried
+    private int _embeddedChecks;           // Consecutive checks that found it buried or sealed in
+    private Point3D _lastEmbedCheckAt;     // Where the bot stood at the last of those checks
     private string _pendingRescue;         // Rescue reason, waiting until no player can see the move
 
     // Goals this bot recently could not reach; its planners skip them until they expire.
     private readonly List<BlockedGoal> _blocked = new();
 
-    private readonly record struct BlockedGoal(Map Map, Point3D Point, long Until);
+    // Mobile is the NPC the walk went to (Serial.Zero if none): it is blocked wherever it wanders.
+    private readonly record struct BlockedGoal(Map Map, Point3D Point, Serial Mobile, long Until);
 
     // Waypoint goals are scattered by up to 2 tiles each time they are picked, so a blocked
     // goal also covers points this close to it.
     private const int BlockedGoalTiles = 3;
+
+    // Directions tried for an approach spot, relative to the line from a watched goal to the bot (degrees).
+    private static readonly int[] ApproachAngles = { 0, 20, -20, 40, -40, 60, -60 };
+
+    // How far beyond ApproachTiles an approach spot search goes, in ApproachStepTiles steps.
+    // Spots farther from the goal than the pathfinder's 38-tile area can't pass its check.
+    private const int ApproachSearchTiles = 12;
+    private const int ApproachStepTiles = 6;
+
+    // Pathfinder runs allowed per approach-spot search (each is an A* over up to 38x38 tiles).
+    private const int MaxApproachPathChecks = 8;
+
+    // An approach spot is this far from the goal: just outside the range at which a player counts as watching.
+    private static int ApproachTiles => BotConfig.PlayerSightRange + 3;
 
     // Leg directions tried, in order, relative to the straight line to the goal (degrees).
     private static readonly int[] LegAngles = { 0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180 };
 
     // Leg lengths tried when no WalkLegTiles leg in any direction can be reached.
     private static readonly int[] ShortLegTiles = { 10, 6 };
+
+    // Escape-leg directions, relative to the line from the nearest watcher to the bot (degrees).
+    private static readonly int[] EscapeAngles = { 0, 30, -30, 60, -60, 90, -90, 120, -120 };
+
+    // A watched bot whose distance to a far goal has not improved over this many legs leaves sight instead.
+    private const int HeadwayCheckLegs = 3;
 
     // Where this walk's legs started, so a leg that turned away is not undone by the next.
     private readonly List<Point3D> _legStarts = new();
@@ -139,6 +173,8 @@ public sealed class BotBrain
 
     public void Start(int staggerMs)
     {
+        CheckHome();
+
         // Stagger the first tick so 50 bots don't all think on the same server tick.
         Timer.StartTimer(
             TimeSpan.FromMilliseconds(staggerMs),
@@ -225,17 +261,25 @@ public sealed class BotBrain
         }
 
         // Every 30 s: is the bot standing somewhere it can't fit (inside a mountain or a
-        // wall)? Two checks in a row = really stuck, so move it out.
+        // wall), or somewhere it fits but can't walk away from (a sealed nook) and hasn't left
+        // since the last check? Two checks in a row = really stuck, so move it out.
         if (Core.TickCount - _nextEmbedCheck >= 0)
         {
             _nextEmbedCheck = Core.TickCount + 30000;
 
-            if (bot.Map != null && bot.Map != Map.Internal && !bot.Map.CanFit(bot.X, bot.Y, bot.Z, 16, false, false))
+            var map = bot.Map;
+            var buried = map != null && map != Map.Internal && !map.CanFit(bot.X, bot.Y, bot.Z, 16, false, false);
+            var sealedIn = !buried && map != null && map != Map.Internal && bot.Location == _lastEmbedCheckAt &&
+                           !BotPopulator.CanLeave(bot, map, bot.Location);
+
+            _lastEmbedCheckAt = bot.Location;
+
+            if (buried || sealedIn)
             {
                 if (++_embeddedChecks >= 2)
                 {
                     _embeddedChecks = 0;
-                    Rescue(bot, "stuck inside terrain");
+                    Rescue(bot, buried ? "stuck inside terrain" : "sealed in, no way to walk out");
                 }
             }
             else
@@ -248,7 +292,21 @@ public sealed class BotBrain
         if (BotConfig.IdleThinkMultiplier > 0 && ++_skipTicks >= BotConfig.IdleThinkMultiplier)
         {
             _skipTicks = 0;
-            _playersNear = PlayersNear(bot.Map, bot.Location);
+            _playersNear = PlayersWithin(bot.Map, bot.Location, BotConfig.PlayerNearbyRange);
+        }
+
+        // A bot "on the road" still stands where it set off. Checked here, before the idle
+        // skip, so a player who comes into sight never watches it stand frozen until the trip's
+        // time is up.
+        if (_travelDoneAt != 0 && Core.TickCount - _nextTravelSightCheck >= 0)
+        {
+            _nextTravelSightCheck = Core.TickCount + TravelSightCheckMs;
+
+            if (PlayerSees(bot.Map, bot.Location))
+            {
+                CancelFastTravel(bot);
+                _playersNear = true;
+            }
         }
 
         if (!_playersNear && _skipTicks != 0)
@@ -259,7 +317,7 @@ public sealed class BotBrain
         // A rescue teleports, so it waits, with the bot standing still, until nobody can see it.
         if (_pendingRescue != null)
         {
-            if (!PlayersNear(bot.Map, bot.Location))
+            if (!PlayerSees(bot.Map, bot.Location))
             {
                 Rescue(bot, _pendingRescue);
             }
@@ -367,7 +425,7 @@ public sealed class BotBrain
             return;
         }
 
-        if (!force && PlayersNear(map, bot.Location))
+        if (!force && PlayerSees(map, bot.Location))
         {
             if (_pendingRescue == null)
             {
@@ -385,14 +443,14 @@ public sealed class BotBrain
         AbortPlan();
 
         var homeUsable = Profile.HomeMap.Equals(map.Name, StringComparison.OrdinalIgnoreCase) &&
-                         BotPopulator.TryFindNearestSpot(map, Home, 3, out _);
+                         BotPopulator.TryFindNearestSpot(map, Home, 3, out _, bot);
 
         Point3D spot;
-        if ((homeUsable && BotPopulator.TryFindNearestSpot(map, Home, 3, out spot)) ||
-            BotPopulator.TryPickSpawnSpot(map, out spot) ||
-            BotPopulator.TryFindNearestSpot(map, bot.Location, 12, out spot))
+        if ((homeUsable && BotPopulator.TryFindNearestSpot(map, Home, 3, out spot, bot)) ||
+            BotPopulator.TryPickSpawnSpot(map, out spot, bot) ||
+            BotPopulator.TryFindNearestSpot(map, bot.Location, 12, out spot, bot))
         {
-            if (!homeUsable && BotPopulator.TryPickSpawnSpot(map, out var newHome))
+            if (!homeUsable && BotPopulator.TryPickSpawnSpot(map, out var newHome, bot))
             {
                 SetHome(map, newHome);
             }
@@ -404,6 +462,28 @@ public sealed class BotBrain
         {
             logger.Warning("PlayerBots: {Name} is {Reason} at {Location} and no free spot was found nearby or at a spawn point", Profile.Name, reason, bot.Location);
         }
+    }
+
+    /// <summary>
+    /// A home the bot can't walk away from (a spot inside a wall, a sealed nook) is replaced
+    /// by one at a spawn point. The body is not moved here: the terrain check in Think moves a
+    /// bot stuck there, once nobody can see it.
+    /// </summary>
+    private void CheckHome()
+    {
+        var bot = Body;
+        var map = bot?.Map;
+
+        if (map == null || map == Map.Internal ||
+            !Profile.HomeMap.Equals(map.Name, StringComparison.OrdinalIgnoreCase) ||
+            BotPopulator.CanLeave(bot, map, Home) ||
+            !BotPopulator.TryPickSpawnSpot(map, out var home, bot))
+        {
+            return;
+        }
+
+        logger.Information("PlayerBots: {Name}'s home {Home} has no way out; new home {NewHome}", Profile.Name, Home, home);
+        SetHome(map, home);
     }
 
     /// <summary>Gives the bot a new home spot (used by Rescue and [BotResetFacet).</summary>
@@ -501,7 +581,7 @@ public sealed class BotBrain
         // Different facet: just move. (Planners don't normally do this.)
         if (map != bot.Map)
         {
-            if (BotPopulator.TryFindNearestSpot(map, step.Target, Math.Max(2, step.Range), out var there))
+            if (BotPopulator.TryFindNearestSpot(map, step.Target, Math.Max(2, step.Range), out var there, bot))
             {
                 bot.MoveToWorld(there, map);
             }
@@ -518,17 +598,18 @@ public sealed class BotBrain
         {
             BeginWalk(bot, step.Target);
 
-            if (IsGoalBlocked(map, step.Target))
+            if (step.TargetMobile != null ? IsTargetBlocked(step.TargetMobile) : IsGoalBlocked(map, step.Target))
             {
                 LogWalk(bot, "blocked (goal recently unreachable)");
                 AbortPlan();
+                PauseFor(TimeSpan.FromMilliseconds(Utility.RandomMinMax(3000, 5000)));
                 return true;
             }
         }
 
         var dist = BotEconomy.Distance(bot.Location, step.Target);
 
-        if (dist <= step.Range)
+        if (dist <= step.Range && NearGoalZ(bot, step.Target))
         {
             Arrived(bot, "arrived");
             return true;
@@ -538,33 +619,66 @@ public sealed class BotBrain
         // take (so the bot isn't in two places at once), then appear next to the goal.
         // When no player is near, this bot only "thinks" 1 tick in N (see Think), so real
         // walking would be painfully slow - and invisible anyway. Treat even short trips as
-        // fast travel then; the PlayersNear checks below still guarantee nobody sees it.
+        // fast travel then; the PlayerSees checks below still guarantee nobody sees it.
         var fastTravelOver = _playersNear ? BotConfig.FarTravelTiles : 6;
 
-        // The bot vanishes from where it stands and appears at the goal, so nobody may be near
-        // either end. A watched bot really walks. An unwatched bot whose goal is watched stands
-        // still and tries again later: walking unwatched is too slow (see above).
+        // The bot vanishes from where it stands and appears somewhere else, so nobody may be
+        // near either end. A watched bot really walks. An unwatched bot whose goal is watched
+        // fast-travels to an approach spot out of everyone's sight and walks in from there;
+        // only if there is no such spot does it stand still and try again later.
         if (!_noFastTravel && dist > fastTravelOver)
         {
-            if (_travelDoneAt == 0 && !PlayersNear(bot.Map, bot.Location))
+            if (_travelDoneAt == 0 && !PlayerSees(bot.Map, bot.Location))
             {
                 if (_waitingForGoal && Core.TickCount - _nextFastTravelTry < 0)
                 {
                     return false;
                 }
 
-                if (PlayersNear(bot.Map, step.Target))
+                if (PlayerSees(bot.Map, step.Target))
                 {
-                    return WaitForWatchedGoal(bot, step);
-                }
+                    // Already about as close as an approach spot would be: walk in from here.
+                    if (dist - ApproachTiles <= fastTravelOver)
+                    {
+                        StartWalkingIn(bot, "goal watched, walking in");
+                        return false;
+                    }
 
-                if (_waitingForGoal)
-                {
+                    if (!TryFindApproachSpot(bot, step.Target, out var approach))
+                    {
+                        return WaitForWatchedGoal(bot, step);
+                    }
+
+                    _travelTo = approach;
+                    _travelApproach = true;
                     _waitingForGoal = false;
-                    LogWalk(bot, "goal clear, fast travelling");
+                    LogWalk(bot, $"goal watched, travelling to {approach} to walk in");
+                }
+                else
+                {
+                    _travelTo = step.Target;
+                    _travelApproach = false;
+
+                    if (_waitingForGoal)
+                    {
+                        _waitingForGoal = false;
+                        LogWalk(bot, "goal clear, fast travelling");
+                    }
                 }
 
-                _travelDoneAt = Math.Max(1, Core.TickCount + (long)dist * BotConfig.FarTravelMsPerTile);
+                // A bot that walked because it was seen is now out of sight: fast-travel the rest.
+                if (_walkedSinceSeen || _walkLegs > 0)
+                {
+                    LogWalk(bot, "out of sight, fast travelling");
+                }
+
+                _walkedSinceSeen = false;
+                _escapingSight = false;
+                _path = null;
+
+                var travelTiles = BotEconomy.Distance(bot.Location, _travelTo);
+                _travelDoneAt = Math.Max(1, Core.TickCount + (long)travelTiles * BotConfig.FarTravelMsPerTile);
+                _nextTravelSightCheck = Core.TickCount + TravelSightCheckMs;
             }
 
             if (_travelDoneAt != 0)
@@ -577,31 +691,25 @@ public sealed class BotBrain
 
                 _travelDoneAt = 0;
 
-                if (PlayersNear(bot.Map, bot.Location))
+                if (PlayerSees(bot.Map, bot.Location))
                 {
-                    _noFastTravel = true;
-                    LogWalk(bot, "fast-travel cancelled (bot watched)");
-                }
-                else if (PlayersNear(bot.Map, step.Target))
-                {
-                    return WaitForWatchedGoal(bot, step);
+                    CancelFastTravel(bot);
                 }
                 else
                 {
-                    if (!BotPopulator.TryFindSpot(bot.Map, step.Target.X, step.Target.Y, step.Target.Z, Math.Max(1, step.Range), out var spot) &&
-                        !BotPopulator.TryFindNearestSpot(bot.Map, step.Target, Math.Max(2, step.Range), out spot))
+                    // Players may have come near the end of the trip while the bot was "on the road".
+                    if (PlayerSees(bot.Map, _travelTo))
                     {
-                        // Nowhere to stand at the goal - e.g. a waypoint now inside a mountain.
-                        // Never teleport into it; drop the plan and let the planner pick again.
-                        BadGoal(step.Target, bot.Map);
-                        AbortPlan();
-                        PauseFor(TimeSpan.FromSeconds(10));
-                        return true;
+                        if (!TryFindApproachSpot(bot, step.Target, out var approach))
+                        {
+                            return WaitForWatchedGoal(bot, step);
+                        }
+
+                        _travelTo = approach;
+                        _travelApproach = true;
                     }
 
-                    bot.MoveToWorld(spot, bot.Map);
-                    Arrived(bot, "arrived (fast travel)");
-                    return true;
+                    return EndFastTravel(bot, step);
                 }
             }
         }
@@ -654,7 +762,9 @@ public sealed class BotBrain
         _hasWalk = true;
         _walkGoal = goal;
         _walkFrom = bot.Location;
+        _walkInFrom = bot.Location;
         _walkStartedAt = Core.TickCount;
+        _headwayDist = BotEconomy.Distance(bot.Location, goal);
     }
 
     private void ResetWalk()
@@ -668,6 +778,131 @@ public sealed class BotBrain
         _goalGiveUps = 0;
         _noFastTravel = false;
         _waitingForGoal = false;
+        _travelApproach = false;
+        _walkedSinceSeen = false;
+        _escapingSight = false;
+        _legsSinceCheck = 0;
+    }
+
+    /// <summary>
+    /// Fast travel is over and nobody is near either end: put the bot at the goal, or at the
+    /// approach spot, from where it really walks the rest. Returns true when the step is over.
+    /// </summary>
+    private bool EndFastTravel(PlayerMobile bot, BotStep step)
+    {
+        var map = bot.Map;
+
+        if (_travelApproach)
+        {
+            // The spot was standable when it was picked; something may stand there now.
+            if (!BotPopulator.TryFindNearestSpot(map, _travelTo, 3, out var near, bot) || PlayerSees(map, near))
+            {
+                return WaitForWatchedGoal(bot, step);
+            }
+
+            bot.MoveToWorld(near, map);
+            StartWalkingIn(bot, "out of sight of the goal, walking in");
+            return false;
+        }
+
+        if (!BotPopulator.TryFindSpot(map, step.Target.X, step.Target.Y, step.Target.Z, Math.Max(1, step.Range), out var spot, bot) &&
+            !BotPopulator.TryFindNearestSpot(map, step.Target, Math.Max(2, step.Range), out spot, bot))
+        {
+            // Nowhere to stand at the goal - e.g. a waypoint now inside a mountain.
+            // Never teleport into it; drop the plan and let the planner pick again.
+            BadGoal(step.Target, map);
+            AbortPlan();
+            PauseFor(TimeSpan.FromSeconds(10));
+            return true;
+        }
+
+        bot.MoveToWorld(spot, map);
+        Arrived(bot, "arrived (fast travel)");
+        return true;
+    }
+
+    /// <summary>
+    /// A player can see the bot standing in for a fast trip: it really walks from here, and
+    /// fast-travels again once nobody sees it.
+    /// </summary>
+    private void CancelFastTravel(PlayerMobile bot)
+    {
+        _travelDoneAt = 0;
+        _travelApproach = false;
+        _walkedSinceSeen = true;
+        _path = null;
+        LogWalk(bot, "fast-travel cancelled (bot watched)");
+    }
+
+    /// <summary>The rest of this step is really walked, whoever is watching.</summary>
+    private void StartWalkingIn(PlayerMobile bot, string result)
+    {
+        _noFastTravel = true;
+        _travelApproach = false;
+        _waitingForGoal = false;
+        _path = null;
+        _walkInFrom = bot.Location;
+        LogWalk(bot, result);
+    }
+
+    /// <summary>
+    /// A standable spot nobody is near, about ApproachTiles from the watched <paramref name="goal"/>
+    /// on the bot's side of it, so the bot can appear there unseen and walk in. Searches
+    /// outward from the goal along the line to the bot, turned up to 60 degrees either way,
+    /// never as far as the bot itself. The pathfinder must find a way from the spot to the
+    /// goal: a spot outside a town wall, across water or on a cliff top is no use. That limits
+    /// spots to its search area (BitmapAStarAlgorithm, 38 tiles), and the pathfinder runs at
+    /// most MaxApproachPathChecks times per search.
+    /// </summary>
+    private static bool TryFindApproachSpot(PlayerMobile bot, Point3D goal, out Point3D spot)
+    {
+        var map = bot.Map;
+        var from = bot.Location;
+        var dist = BotEconomy.Distance(from, goal);
+
+        if (map != null && map != Map.Internal && dist > 0)
+        {
+            // One tile along the line from the goal to the bot (in the Distance metric).
+            var ux = (double)(from.X - goal.X) / dist;
+            var uy = (double)(from.Y - goal.Y) / dist;
+            var maxTiles = Math.Min(dist - 1, ApproachTiles + ApproachSearchTiles);
+            var alg = BitmapAStarAlgorithm.Instance;
+            var pathChecks = 0;
+
+            for (var d = ApproachTiles; d <= maxTiles; d += ApproachStepTiles)
+            {
+                var z = goal.Z + (int)Math.Round((double)(from.Z - goal.Z) * d / dist);
+
+                for (var i = 0; i < ApproachAngles.Length; i++)
+                {
+                    var a = ApproachAngles[i] * Math.PI / 180.0;
+                    var cos = Math.Cos(a);
+                    var sin = Math.Sin(a);
+                    var x = goal.X + (int)Math.Round((ux * cos - uy * sin) * d);
+                    var y = goal.Y + (int)Math.Round((ux * sin + uy * cos) * d);
+
+                    if (!BotPopulator.TryFindSpot(map, x, y, z, 3, out spot, bot) || PlayerSees(map, spot) ||
+                        !alg.CheckCondition(bot, map, spot, goal))
+                    {
+                        continue;
+                    }
+
+                    if (alg.Find(bot, map, spot, goal)?.Length > 0)
+                    {
+                        return true;
+                    }
+
+                    if (++pathChecks >= MaxApproachPathChecks)
+                    {
+                        spot = default;
+                        return false;
+                    }
+                }
+            }
+        }
+
+        spot = default;
+        return false;
     }
 
     /// <summary>
@@ -724,12 +959,25 @@ public sealed class BotBrain
         {
             if (legIsGoal)
             {
-                return WalkResult.Arrived;
+                // At the goal's X/Y on another floor (or a roof) is not there: the stuck check decides.
+                if (NearGoalZ(bot, goal))
+                {
+                    return WalkResult.Arrived;
+                }
             }
+            else
+            {
+                _sidestepping = false;
 
-            _sidestepping = false;
-            SetLeg(bot, ChooseLeg(bot, goal));
-            return WalkResult.Walking;
+                if (!_escapingSight && NoHeadway(bot, goal) && CanEscapeSight(bot, goal))
+                {
+                    _escapingSight = true;
+                    LogWalk(bot, "no headway while watched, leaving sight");
+                }
+
+                SetLeg(bot, ChooseLeg(bot, goal));
+                return WalkResult.Walking;
+            }
         }
 
         var dist = BotEconomy.Distance(bot.Location, _legTarget);
@@ -747,9 +995,20 @@ public sealed class BotBrain
         return ++_ticksSinceBest < stuckTicks ? WalkResult.Walking : GiveUp(bot, goal, range);
     }
 
-    /// <summary>A walk that stalls this near its goal has done its job: the step can go on from here.</summary>
-    private static bool CloseEnough(PlayerMobile bot, Point3D goal, int range) =>
-        BotEconomy.Distance(bot.Location, goal) <= range + 3;
+    // A bot this many Z units above or below a goal is on another floor or a roof, not at the goal.
+    private const int ArriveZ = 10;
+
+    private static bool NearGoalZ(PlayerMobile bot, Point3D goal) => Math.Abs(bot.Z - goal.Z) <= ArriveZ;
+
+    /// <summary>
+    /// A walk that stalls this near its goal has done its job: the step can go on from here.
+    /// Only if the walk got the bot closer: one that started this near and never moved is stuck.
+    /// </summary>
+    private bool CloseEnough(PlayerMobile bot, Point3D goal, int range)
+    {
+        var dist = BotEconomy.Distance(bot.Location, goal);
+        return dist <= range + 3 && dist < BotEconomy.Distance(_walkInFrom, goal) && NearGoalZ(bot, goal);
+    }
 
     private WalkResult GiveUp(PlayerMobile bot, Point3D goal, int range)
     {
@@ -758,6 +1017,16 @@ public sealed class BotBrain
         if (CloseEnough(bot, goal, range))
         {
             return WalkResult.CloseEnough;
+        }
+
+        // A watched bot stuck on the way to a far goal doesn't need the direct route, only a
+        // way out of sight, from where it fast-travels.
+        if (!_escapingSight && CanEscapeSight(bot, goal))
+        {
+            _escapingSight = true;
+            LogWalk(bot, "stuck while watched, leaving sight");
+            SetLeg(bot, ChooseLeg(bot, goal));
+            return WalkResult.Walking;
         }
 
         if (_goalGiveUps++ == 0 && TrySidestep(bot, out var side))
@@ -799,6 +1068,11 @@ public sealed class BotBrain
     /// </summary>
     private Point3D ChooseLeg(PlayerMobile bot, Point3D goal)
     {
+        if (_escapingSight && TryChooseEscapeLeg(bot, out var away))
+        {
+            return away;
+        }
+
         var from = bot.Location;
         var legTiles = BotConfig.WalkLegTiles;
         var dist = BotEconomy.Distance(from, goal);
@@ -858,7 +1132,8 @@ public sealed class BotBrain
                 }
 
                 // A leg counts as reached within 2 tiles, so a nearer one would not move the bot.
-                if (BotEconomy.Distance(from, leg) < 3 || NearEarlierLegStart(leg))
+                // After a give-up the bot may go back the way it came: it may be in a dead end.
+                if (BotEconomy.Distance(from, leg) < 3 || (_goalGiveUps == 0 && NearEarlierLegStart(leg)))
                 {
                     continue;
                 }
@@ -884,6 +1159,89 @@ public sealed class BotBrain
 
         _legStarts.Add(from);
         return result;
+    }
+
+    /// <summary>
+    /// Every HeadwayCheckLegs legs: true if the bot is no closer to <paramref name="goal"/> than
+    /// at the last check (or the walk's start).
+    /// </summary>
+    private bool NoHeadway(PlayerMobile bot, Point3D goal)
+    {
+        if (++_legsSinceCheck < HeadwayCheckLegs)
+        {
+            return false;
+        }
+
+        _legsSinceCheck = 0;
+        var dist = BotEconomy.Distance(bot.Location, goal);
+        var stalled = dist >= _headwayDist;
+        _headwayDist = Math.Min(_headwayDist, dist);
+        return stalled;
+    }
+
+    /// <summary>
+    /// Can this walk give up on the direct route and just leave sight? Only for a bot a player
+    /// sees, on a step that may fast-travel, to a goal far enough to be fast-travelled to.
+    /// </summary>
+    private bool CanEscapeSight(PlayerMobile bot, Point3D goal) =>
+        !_noFastTravel && BotEconomy.Distance(bot.Location, goal) > BotConfig.FarTravelTiles &&
+        PlayerSees(bot.Map, bot.Location);
+
+    /// <summary>
+    /// A leg that takes the bot farther from the nearest player who can see it: the first
+    /// reachable standable spot WalkLegTiles away from that player, turned up to 120 degrees
+    /// either side, then the same at the ShortLegTiles lengths. Earlier leg starts are not
+    /// avoided, so a bot can back out of a dead end.
+    /// </summary>
+    private static bool TryChooseEscapeLeg(PlayerMobile bot, out Point3D leg)
+    {
+        var map = bot.Map;
+        var from = bot.Location;
+
+        if (TryNearestPlayer(map, from, BotConfig.PlayerSightRange, out var watcher))
+        {
+            double ax = from.X - watcher.X;
+            double ay = from.Y - watcher.Y;
+            var len = Math.Sqrt(ax * ax + ay * ay);
+
+            // Standing on the watcher's tile: any direction is away.
+            if (len < 0.5)
+            {
+                ax = 1;
+                ay = 0;
+                len = 1;
+            }
+
+            ax /= len;
+            ay /= len;
+
+            var watcherDist = BotEconomy.Distance(from, watcher);
+
+            for (var l = 0; l <= ShortLegTiles.Length; l++)
+            {
+                var length = l == 0 ? Math.Max(BotConfig.WalkLegTiles, ShortLegTiles[0]) : ShortLegTiles[l - 1];
+
+                for (var i = 0; i < EscapeAngles.Length; i++)
+                {
+                    var a = EscapeAngles[i] * Math.PI / 180.0;
+                    var cos = Math.Cos(a);
+                    var sin = Math.Sin(a);
+                    var x = from.X + (int)Math.Round((ax * cos - ay * sin) * length);
+                    var y = from.Y + (int)Math.Round((ax * sin + ay * cos) * length);
+
+                    if (BotPopulator.TryFindSpot(map, x, y, from.Z, 3, out leg) &&
+                        BotEconomy.Distance(from, leg) >= 3 &&
+                        BotEconomy.Distance(leg, watcher) > watcherDist &&
+                        new MovementPath(bot, leg).Success)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        leg = default;
+        return false;
     }
 
     private bool NearEarlierLegStart(Point3D p)
@@ -943,7 +1301,15 @@ public sealed class BotBrain
     /// True if this bot recently gave up on a goal at or near <paramref name="p"/>. Planners
     /// use it to pick another waypoint or spot. Expired entries are dropped here.
     /// </summary>
-    public bool IsGoalBlocked(Map map, Point3D p)
+    public bool IsGoalBlocked(Map map, Point3D p) => IsBlocked(map, p, Serial.Zero);
+
+    /// <summary>
+    /// True if this bot recently gave up on a walk to <paramref name="m"/> (an NPC), wherever
+    /// it has wandered since, or on a goal near where it stands now.
+    /// </summary>
+    public bool IsTargetBlocked(Mobile m) => IsBlocked(m.Map, m.Location, m.Serial);
+
+    private bool IsBlocked(Map map, Point3D p, Serial mobile)
     {
         var now = Core.TickCount;
         var blocked = false;
@@ -956,7 +1322,8 @@ public sealed class BotBrain
             {
                 _blocked.RemoveAt(i);
             }
-            else if (b.Map == map && BotEconomy.Distance(b.Point, p) <= BlockedGoalTiles)
+            else if ((mobile != Serial.Zero && b.Mobile == mobile) ||
+                     (b.Map == map && BotEconomy.Distance(b.Point, p) <= BlockedGoalTiles))
             {
                 blocked = true;
             }
@@ -965,8 +1332,16 @@ public sealed class BotBrain
         return blocked;
     }
 
+    /// <summary>Blocks <paramref name="goal"/>, and the NPC the current step walks to, if any.</summary>
     private void BlockGoal(Map map, Point3D goal) =>
-        _blocked.Add(new BlockedGoal(map, goal, Core.TickCount + BotConfig.WalkBlockMinutes * 60000L));
+        _blocked.Add(
+            new BlockedGoal(
+                map,
+                goal,
+                _current?.TargetMobile?.Serial ?? Serial.Zero,
+                Core.TickCount + BotConfig.WalkBlockMinutes * 60000L
+            )
+        );
 
     private void LogWalk(PlayerMobile bot, string result)
     {
@@ -978,8 +1353,8 @@ public sealed class BotBrain
         if (_hasWalk)
         {
             logger.Information(
-                "PlayerBots walk: {Name} {Result}: {From} -> {Goal}, {Legs} legs, {Seconds:F1}s, now at {Location}",
-                Profile.Name, result, _walkFrom, _walkGoal, _walkLegs, (Core.TickCount - _walkStartedAt) / 1000.0, bot.Location
+                "PlayerBots walk: {Name} {Result} ({Activity}): {From} -> {Goal}, {Legs} legs, {Seconds:F1}s, now at {Location}",
+                Profile.Name, result, Activity, _walkFrom, _walkGoal, _walkLegs, (Core.TickCount - _walkStartedAt) / 1000.0, bot.Location
             );
         }
         else
@@ -990,8 +1365,42 @@ public sealed class BotBrain
 
     // ---- Queries (spatial queries only - never iterate World.Mobiles) ---------------
 
-    /// <summary>Is a real player (one with a client) within BotConfig.PlayerNearbyRange of this spot?</summary>
-    private static bool PlayersNear(Map map, Point3D location)
+    /// <summary>Could a real player see this spot (one within BotConfig.PlayerSightRange)?</summary>
+    private static bool PlayerSees(Map map, Point3D location) => PlayersWithin(map, location, BotConfig.PlayerSightRange);
+
+    /// <summary>Where the nearest real player within <paramref name="range"/> tiles of this spot stands.</summary>
+    private static bool TryNearestPlayer(Map map, Point3D location, int range, out Point3D player)
+    {
+        player = default;
+
+        if (map == null || map == Map.Internal)
+        {
+            return false;
+        }
+
+        var best = int.MaxValue;
+
+        foreach (var m in map.GetMobilesInRange<PlayerMobile>(location, range))
+        {
+            if (m.NetState == null)
+            {
+                continue;
+            }
+
+            var d = BotEconomy.Distance(location, m.Location);
+
+            if (d < best)
+            {
+                best = d;
+                player = m.Location;
+            }
+        }
+
+        return best != int.MaxValue;
+    }
+
+    /// <summary>Is a real player (one with a client) within <paramref name="range"/> tiles of this spot?</summary>
+    private static bool PlayersWithin(Map map, Point3D location, int range)
     {
         if (map == null || map == Map.Internal)
         {
@@ -999,7 +1408,7 @@ public sealed class BotBrain
         }
 
         // Real players have a NetState; bots do not.
-        foreach (var m in map.GetMobilesInRange<PlayerMobile>(location, BotConfig.PlayerNearbyRange))
+        foreach (var m in map.GetMobilesInRange<PlayerMobile>(location, range))
         {
             if (m.NetState != null)
             {

@@ -58,8 +58,14 @@ public static class BotConfig
     /// tiles, a bot thinks this many times less often. 0 disables the saving.</summary>
     public static readonly int IdleThinkMultiplier = Int("idleThinkMultiplier", 10);
 
-    /// <summary>playerBots.playerNearbyRange (tiles).</summary>
+    /// <summary>playerBots.playerNearbyRange (tiles): a player this near makes a bot think at full rate.</summary>
     public static readonly int PlayerNearbyRange = Int("playerNearbyRange", 40);
+
+    /// <summary>
+    /// playerBots.playerSightRange (tiles): a player this near can see a bot or a spot. Bots never
+    /// appear, vanish or get moved within it (fast travel, approach spots, rescues).
+    /// </summary>
+    public static readonly int PlayerSightRange = Int("playerSightRange", 24);
 
     // ---- LLM (KoboldCpp, OpenAI-compatible endpoint) ------------------------------
     /// <summary>playerBots.llmEnabled: off makes bots fall back to canned lines. [BotLlm on|off

@@ -327,6 +327,13 @@ public static class BotManager
         // If the job matches a template (socialite, crafter, ...) it gets that template's
         // skills, wants and gold; otherwise it is a plain bot with the sample personas.
         var profile = SpawnBot(name, job, gm.Map, gm.Location, Utility.RandomBool(), BotPopulator.FindJob(job));
+
+        if (profile == null)
+        {
+            gm.SendMessage("No spot near you that a bot could walk away from (inside a wall or a sealed nook?). Bot not created.");
+            return;
+        }
+
         SaveProfiles();
 
         gm.SendMessage($"Created bot {name} ({job}). To customise its persona, edit Data/PlayerBots/bots.json while the server is stopped (keep a copy: a JSON mistake makes the file unreadable).");
@@ -651,7 +658,7 @@ public static class BotManager
         var moved = 0;
         foreach (var brain in bots)
         {
-            if (BotPopulator.TryPickSpawnSpot(map, out var spot))
+            if (BotPopulator.TryPickSpawnSpot(map, out var spot, brain.Body))
             {
                 brain.Relocate(map, spot);
                 moved++;
@@ -709,6 +716,20 @@ public static class BotManager
         }
 
         var body = CreateBody(name, female);
+
+        // Spawn points only say a mobile fits: the body must also be able to walk away.
+        if (map != null && map != Map.Internal && !BotPopulator.CanLeave(body, map, location))
+        {
+            if (!BotPopulator.TryFindNearestSpot(map, location, 8, out var usable, body))
+            {
+                logger.Warning("PlayerBots: no spot near {Location} on {Map} that {Name} could walk away from; not created", location, map.Name, name);
+                body.Delete();
+                return null;
+            }
+
+            location = usable;
+        }
+
         body.MoveToWorld(location, map);
 
         var profile = new BotProfile

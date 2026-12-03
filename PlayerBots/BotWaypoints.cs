@@ -265,7 +265,7 @@ public static class BotWaypoints
                     continue;
                 }
 
-                if (Usable(w, map, ore))
+                if (Usable(w, map, ore, from))
                 {
                     good.Add(map);
                 }
@@ -321,10 +321,14 @@ public static class BotWaypoints
         from.SendMessage(66, $"Removed {toRemove.Count} waypoints and limited {narrowed} to the facet where they work. {All.Count} left.");
     }
 
-    /// <summary>A waypoint works on a facet if a bot can stand at it (within 2 tiles) and, for mines, rock is in reach.</summary>
-    private static bool Usable(Waypoint w, Map map, HarvestDefinition ore)
+    /// <summary>
+    /// A waypoint works on a facet if a bot can stand at it (within 2 tiles), on its level (not
+    /// a roof), and walk away from there (<paramref name="walker"/> stands in for the bot), and,
+    /// for mines, rock is in reach.
+    /// </summary>
+    private static bool Usable(Waypoint w, Map map, HarvestDefinition ore, Mobile walker)
     {
-        if (!BotPopulator.TryFindNearestSpot(map, w.Location, 2, out _))
+        if (!BotPopulator.TryFindNearestSpot(map, w.Location, 2, out _, walker))
         {
             return false;
         }

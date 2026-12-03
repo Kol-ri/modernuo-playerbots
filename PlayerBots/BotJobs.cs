@@ -263,13 +263,13 @@ public static class BotJobs
         if (ingots < 25)
         {
             var shortage = Core.TickCount - brain.IngotShortageUntil < 0;
-            var vendor = shortage ? null : BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, typeof(IronIngot));
+            var vendor = shortage ? null : BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, typeof(IronIngot), brain.IsTargetBlocked);
 
             if (vendor != null)
             {
                 var keep = brain.Profile.GoldReserve / 4;
 
-                plan.Enqueue(BotStep.WalkTo("heading to the blacksmith to buy ingots", bot.Map, vendor.Location, BotConfig.ShopRange));
+                plan.Enqueue(BotStep.WalkTo("heading to the blacksmith to buy ingots", bot.Map, vendor, BotConfig.ShopRange));
                 plan.Enqueue(BotStep.Do("buying ingots", b =>
                 {
                     var bought = BotEconomy.BuyFromNpcVendor(b, vendor, typeof(IronIngot), BotConfig.CrafterIngotsWanted, keep);
@@ -533,10 +533,16 @@ public static class BotJobs
             return false;
         }
 
-        var vendor = BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, typeof(BlackPearl));
+        var vendor = BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, typeof(BlackPearl), brain.IsTargetBlocked);
 
         if (vendor == null)
         {
+            // Every reagent vendor is one this bot recently failed to reach: try again after the block.
+            if (BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, typeof(BlackPearl)) != null)
+            {
+                return false;
+            }
+
             brain.ReagentShortageUntil = Core.TickCount + 10 * 60 * 1000L;
             WarnOnce(brain, "no NPC vendor selling reagents near home");
             return false;
@@ -544,7 +550,7 @@ public static class BotJobs
 
         var keep = brain.Profile.GoldReserve / 4;
 
-        plan.Enqueue(BotStep.WalkTo("heading to the mage shop for reagents", bot.Map, vendor.Location, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.WalkTo("heading to the mage shop for reagents", bot.Map, vendor, BotConfig.ShopRange));
         plan.Enqueue(BotStep.Do("buying reagents", b =>
         {
             var bought = 0;
@@ -653,7 +659,7 @@ public static class BotJobs
     private static void PlanHangout(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, int minSeconds, int maxSeconds)
     {
         if (!FindWaypoint(brain, bot, "Hangout", out var spot, out _) && !TryPickStrollSpot(brain, bot, out spot) &&
-            !BotPopulator.TryFindNearestSpot(bot.Map, brain.Home, 3, out spot))
+            !BotPopulator.TryFindNearestSpot(bot.Map, brain.Home, 3, out spot, bot))
         {
             spot = brain.Home;
         }
@@ -754,7 +760,7 @@ public static class BotJobs
 
         foreach (var v in bot.Map.GetMobilesInRange<PlayerVendor>(brain.Home, BotConfig.VendorSearchRange))
         {
-            if (!v.Deleted && !v.IsOwner(bot))
+            if (!v.Deleted && !v.IsOwner(bot) && !brain.IsTargetBlocked(v))
             {
                 shops.Add(v);
             }
@@ -771,7 +777,7 @@ public static class BotJobs
             var shop = shops[index];
             shops.RemoveAt(index);
 
-            plan.Enqueue(BotStep.WalkTo($"browsing {shop.Name}'s shop", bot.Map, shop.Location, BotConfig.ShopRange));
+            plan.Enqueue(BotStep.WalkTo($"browsing {shop.Name}'s shop", bot.Map, shop, BotConfig.ShopRange));
             plan.Enqueue(BotStep.Do("shopping", b => BotEconomy.TryBuyFromPlayerVendor(b, shop, brain.Profile)));
             plan.Enqueue(BotStep.Wait("looking over the wares", Utility.RandomMinMax(2, 6) * 1000));
         }
@@ -786,23 +792,29 @@ public static class BotJobs
     /// </summary>
     private static bool PlanSellTrip(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, Func<Item, bool> filter)
     {
-        var vendor = BotEconomy.FindVendorBuying(bot, brain.Home, BotConfig.VendorSearchRange, filter);
+        var vendor = BotEconomy.FindVendorBuying(bot, brain.Home, BotConfig.VendorSearchRange, filter, brain.IsTargetBlocked);
 
         if (vendor == null)
         {
+            // Every vendor that would buy is one this bot recently failed to reach: do something else for now.
+            if (BotEconomy.FindVendorBuying(bot, brain.Home, BotConfig.VendorSearchRange, filter) != null)
+            {
+                return false;
+            }
+
             WarnOnce(brain, "no NPC vendor near home will buy what I carry");
             return false;
         }
 
-        plan.Enqueue(BotStep.WalkTo("taking goods to sell", bot.Map, vendor.Location, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.WalkTo("taking goods to sell", bot.Map, vendor, BotConfig.ShopRange));
         plan.Enqueue(BotStep.Do("selling to a vendor", b => BotEconomy.SellToNpcVendor(b, vendor, filter)));
 
         var keep = brain.Profile.GoldReserve * 2;
-        var banker = BotEconomy.FindBanker(bot.Map, brain.Home, BotConfig.VendorSearchRange);
+        var banker = BotEconomy.FindBanker(bot.Map, brain.Home, BotConfig.VendorSearchRange, brain.IsTargetBlocked);
 
         if (banker != null)
         {
-            plan.Enqueue(BotStep.WalkTo("going to the bank", bot.Map, banker.Location, BotConfig.ShopRange));
+            plan.Enqueue(BotStep.WalkTo("going to the bank", bot.Map, banker, BotConfig.ShopRange));
         }
 
         plan.Enqueue(BotStep.Do("banking gold", b => BotEconomy.DepositExtraGold(b, keep)));
