@@ -376,7 +376,7 @@ public static class BotEconomy
     public static int CrowdedDistance(Map map, Point3D from, Point3D to) =>
         Distance(from, to) + (CrowdPenaltyTiles > 0 ? CrowdAt(map, to) * CrowdPenaltyTiles : 0);
 
-    public static BaseVendor FindVendorBuying(PlayerMobile bot, Point3D near, int range, Func<Item, bool> filter)
+    public static BaseVendor FindVendorBuying(PlayerMobile bot, Point3D near, int range, Func<Item, bool> filter, Predicate<Mobile> exclude = null)
     {
         if (bot.Map == null || bot.Map == Map.Internal || bot.Backpack == null)
         {
@@ -388,7 +388,7 @@ public static class BotEconomy
 
         foreach (var v in bot.Map.GetMobilesInRange<BaseVendor>(near, range))
         {
-            if (v.Deleted || !v.IsActiveBuyer || !v.CheckVendorAccess(bot) || !WouldBuyAny(v, bot, filter))
+            if (v.Deleted || exclude?.Invoke(v) == true || !v.IsActiveBuyer || !v.CheckVendorAccess(bot) || !WouldBuyAny(v, bot, filter))
             {
                 continue;
             }
@@ -406,7 +406,7 @@ public static class BotEconomy
     }
 
     /// <summary>Nearest NPC vendor that currently has <paramref name="type"/> in stock.</summary>
-    public static BaseVendor FindVendorSelling(PlayerMobile bot, Point3D near, int range, Type type)
+    public static BaseVendor FindVendorSelling(PlayerMobile bot, Point3D near, int range, Type type, Predicate<Mobile> exclude = null)
     {
         if (bot.Map == null || bot.Map == Map.Internal)
         {
@@ -418,7 +418,7 @@ public static class BotEconomy
 
         foreach (var v in bot.Map.GetMobilesInRange<BaseVendor>(near, range))
         {
-            if (v.Deleted || !v.IsActiveSeller || !v.CheckVendorAccess(bot))
+            if (v.Deleted || exclude?.Invoke(v) == true || !v.IsActiveSeller || !v.CheckVendorAccess(bot))
             {
                 continue;
             }
@@ -443,7 +443,7 @@ public static class BotEconomy
         return best;
     }
 
-    public static Banker FindBanker(Map map, Point3D near, int range)
+    public static Banker FindBanker(Map map, Point3D near, int range, Predicate<Mobile> exclude = null)
     {
         if (map == null || map == Map.Internal)
         {
@@ -457,7 +457,7 @@ public static class BotEconomy
         {
             var d = CrowdedDistance(map, near, b.Location);
 
-            if (!b.Deleted && d < bestDist)
+            if (!b.Deleted && d < bestDist && exclude?.Invoke(b) != true)
             {
                 best = b;
                 bestDist = d;
@@ -636,7 +636,8 @@ public static class BotEconomy
 
         var target = best != null ? best.Location : home;
 
-        if (!BotPopulator.TryFindSpot(map, target.X, target.Y, target.Z, 3, out var spot))
+        if (!BotPopulator.TryFindSpot(map, target.X, target.Y, target.Z, 3, out var spot, bot) &&
+            !BotPopulator.TryFindNearestSpot(map, target, 8, out spot, bot))
         {
             spot = target;
         }

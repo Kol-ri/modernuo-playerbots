@@ -153,13 +153,21 @@ public static class BotWaypoints
     /// randomly among the 3 closest so 20 miners don't all stand on the same tile.
     /// Returns false if the shard has no waypoint of that kind within range.
     /// </summary>
-    public static bool TryFind(string kind, Map map, Point3D near, out Point3D point)
+    public static bool TryFind(string kind, Map map, Point3D near, out Point3D point) =>
+        TryFind(kind, map, near, null, out point);
+
+    /// <summary>
+    /// As <see cref="TryFind(string, Map, Point3D, out Point3D)"/>, but skips waypoints whose
+    /// location <paramref name="exclude"/> matches (e.g. goals a bot recently failed to reach).
+    /// </summary>
+    public static bool TryFind(string kind, Map map, Point3D near, Predicate<Point3D> exclude, out Point3D point)
     {
         var candidates = new List<(int Dist, Waypoint Wp)>();
 
         foreach (var wp in All)
         {
-            if (!wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map))
+            if (!wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map) ||
+                exclude?.Invoke(wp.Location) == true)
             {
                 continue;
             }
@@ -257,7 +265,7 @@ public static class BotWaypoints
                     continue;
                 }
 
-                if (Usable(w, map, ore))
+                if (Usable(w, map, ore, from))
                 {
                     good.Add(map);
                 }
@@ -313,10 +321,14 @@ public static class BotWaypoints
         from.SendMessage(66, $"Removed {toRemove.Count} waypoints and limited {narrowed} to the facet where they work. {All.Count} left.");
     }
 
-    /// <summary>A waypoint works on a facet if a bot can stand at it (within 2 tiles) and, for mines, rock is in reach.</summary>
-    private static bool Usable(Waypoint w, Map map, HarvestDefinition ore)
+    /// <summary>
+    /// A waypoint works on a facet if a bot can stand at it (within 2 tiles), on its level (not
+    /// a roof), and walk away from there (<paramref name="walker"/> stands in for the bot), and,
+    /// for mines, rock is in reach.
+    /// </summary>
+    private static bool Usable(Waypoint w, Map map, HarvestDefinition ore, Mobile walker)
     {
-        if (!BotPopulator.TryFindNearestSpot(map, w.Location, 2, out _))
+        if (!BotPopulator.TryFindNearestSpot(map, w.Location, 2, out _, walker))
         {
             return false;
         }

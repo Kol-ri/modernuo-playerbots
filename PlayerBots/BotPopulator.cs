@@ -135,8 +135,10 @@ public static class BotPopulator
     /// <summary>
     /// Finds a free standing spot near a point. Tries a number of random tiles and
     /// returns false if none are valid (water, inside a building, bad coordinates).
+    /// With a <paramref name="walker"/>, a spot must also be one it can walk away from
+    /// (see CanLeave): pass the bot whenever the spot is where a bot will be put.
     /// </summary>
-    internal static bool TryFindSpot(Map map, int cx, int cy, int cz, int radius, out Point3D spot)
+    internal static bool TryFindSpot(Map map, int cx, int cy, int cz, int radius, out Point3D spot, Mobile walker = null)
     {
         for (var i = 0; i < 30; i++)
         {
@@ -144,7 +146,8 @@ public static class BotPopulator
             var y = cy + Utility.RandomMinMax(-radius, radius);
 
             // Search a band of heights around the point so floors of buildings count too.
-            if (map.CanSpawnMobile(x, y, cz - 15, cz + 15, false, false, out var z))
+            if (map.CanSpawnMobile(x, y, cz - 15, cz + 15, false, false, out var z) &&
+                (walker == null || CanLeave(walker, map, new Point3D(x, y, z))))
             {
                 spot = new Point3D(x, y, z);
                 return true;
@@ -158,10 +161,14 @@ public static class BotPopulator
     /// <summary>
     /// The nearest standable tile to <paramref name="p"/>, searching outward ring by ring.
     /// Checks around p's own height first (building floors, dungeon levels), then around
-    /// the ground height - so a point buried inside a mountain finds the surface.
+    /// the ground height - so a point buried inside a mountain finds the surface. The ground
+    /// height only counts when it is near p's own, or p is buried: otherwise it is a roof.
+    /// <paramref name="walker"/>: as for TryFindSpot.
     /// </summary>
-    internal static bool TryFindNearestSpot(Map map, Point3D p, int radius, out Point3D spot)
+    internal static bool TryFindNearestSpot(Map map, Point3D p, int radius, out Point3D spot, Mobile walker = null)
     {
+        var buried = !map.CanFit(p.X, p.Y, p.Z, 16, false, false);
+
         for (var r = 0; r <= radius; r++)
         {
             for (var dx = -r; dx <= r; dx++)
@@ -182,14 +189,16 @@ public static class BotPopulator
                     }
 
                     int z;
-                    if (map.CanSpawnMobile(x, y, p.Z - 15, p.Z + 15, false, false, out z))
+                    if (map.CanSpawnMobile(x, y, p.Z - 15, p.Z + 15, false, false, out z) &&
+                        (walker == null || CanLeave(walker, map, new Point3D(x, y, z))))
                     {
                         spot = new Point3D(x, y, z);
                         return true;
                     }
 
                     var landZ = map.GetAverageZ(x, y);
-                    if (map.CanSpawnMobile(x, y, landZ - 20, landZ + 40, false, false, out z))
+                    if (map.CanSpawnMobile(x, y, landZ - 20, landZ + 40, false, false, out z) && (buried || Math.Abs(z - p.Z) <= 15) &&
+                        (walker == null || CanLeave(walker, map, new Point3D(x, y, z))))
                     {
                         spot = new Point3D(x, y, z);
                         return true;
@@ -202,8 +211,85 @@ public static class BotPopulator
         return false;
     }
 
+    // A spot is usable when this many tiles can be walked to from it, searching no farther
+    // than LeaveSearchTiles: enough to tell a sealed pocket (inside a wall, a closed-off nook)
+    // from a small room.
+    private const int MinReachTiles = 12;
+    private const int LeaveSearchTiles = 20;
+
+    // Reused by every CanLeave call: game logic is single-threaded.
+    private static readonly Queue<Point3D> _leaveQueue = new();
+    private static readonly HashSet<int> _leaveSeen = new();
+
+    /// <summary>
+    /// Can <paramref name="walker"/> walk away from <paramref name="p"/>? A flood fill with
+    /// ModernUO's own movement rules (the ones real steps use) must reach MinReachTiles tiles.
+    /// <see cref="Map.CanSpawnMobile(int, int, int, int, bool, bool, out int)"/> only says a
+    /// mobile fits; a tile inside a building's wall or a sealed nook fits too.
+    /// </summary>
+    internal static bool CanLeave(Mobile walker, Map map, Point3D p)
+    {
+        if (walker == null || map == null || map == Map.Internal)
+        {
+            return false;
+        }
+
+        _leaveQueue.Clear();
+        _leaveSeen.Clear();
+        _leaveQueue.Enqueue(p);
+        _leaveSeen.Add(LeaveKey(p, p));
+
+        try
+        {
+            while (_leaveQueue.Count > 0)
+            {
+                var at = _leaveQueue.Dequeue();
+
+                for (var d = Direction.North; d <= Direction.Up; d++)
+                {
+                    if (!Movement.Movement.CheckMovement(walker, map, at, d, out var z))
+                    {
+                        continue;
+                    }
+
+                    var x = at.X;
+                    var y = at.Y;
+                    Movement.Movement.Offset(d, ref x, ref y);
+
+                    if (Math.Max(Math.Abs(x - p.X), Math.Abs(y - p.Y)) > LeaveSearchTiles)
+                    {
+                        continue;
+                    }
+
+                    var next = new Point3D(x, y, z);
+
+                    if (_leaveSeen.Add(LeaveKey(p, next)))
+                    {
+                        if (_leaveSeen.Count >= MinReachTiles)
+                        {
+                            return true;
+                        }
+
+                        _leaveQueue.Enqueue(next);
+                    }
+                }
+            }
+
+            return false;
+        }
+        finally
+        {
+            _leaveQueue.Clear();
+            _leaveSeen.Clear();
+        }
+    }
+
+    // Tiles within LeaveSearchTiles of the start, as one int.
+    private static int LeaveKey(Point3D start, Point3D p) =>
+        (p.X - start.X + LeaveSearchTiles) * (2 * LeaveSearchTiles + 1) + (p.Y - start.Y + LeaveSearchTiles);
+
     /// <summary>A standable spot at a random spawn point that applies to <paramref name="map"/>.</summary>
-    internal static bool TryPickSpawnSpot(Map map, out Point3D spot)
+    internal static bool TryPickSpawnSpot(Map map, out Point3D spot, Mobile walker = null)
     {
         var points = new List<SpawnPoint>();
         foreach (var sp in SpawnPoints)
@@ -226,7 +312,7 @@ public static class BotPopulator
 
         foreach (var sp in points)
         {
-            if (TryFindSpot(map, sp.X, sp.Y, sp.Z, sp.Radius, out spot))
+            if (TryFindSpot(map, sp.X, sp.Y, sp.Z, sp.Radius, out spot, walker))
             {
                 return true;
             }

@@ -455,7 +455,7 @@ public sealed class BotCompanion
             return true; // Master is logging out or in limbo; the party check will end us.
         }
 
-        if (BotPopulator.TryFindSpot(master.Map, master.X, master.Y, master.Z, 2, out var spot))
+        if (BotPopulator.TryFindSpot(master.Map, master.X, master.Y, master.Z, 2, out var spot, bot))
         {
             _staying = false;
             _path = null;
@@ -946,7 +946,7 @@ public sealed class BotCompanion
         // Wedged for a while while trying to reach the master: pop next to them.
         if (Core.TickCount - _lastProgressAt > PartyConfig.StuckSeconds * 1000L &&
             ReferenceEquals(goal, Master) && Master.Map == bot.Map &&
-            BotPopulator.TryFindSpot(bot.Map, Master.X, Master.Y, Master.Z, 2, out var spot))
+            BotPopulator.TryFindSpot(bot.Map, Master.X, Master.Y, Master.Z, 2, out var spot, bot))
         {
             _lastProgressAt = Core.TickCount;
             _path = null;

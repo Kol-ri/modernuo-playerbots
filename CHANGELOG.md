@@ -6,6 +6,18 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+- Pathing: bots walk long distances in pathfinder-checked legs. A walk that gets no closer
+  sidesteps, then blocks that goal (or that NPC, wherever it wanders) for the bot; three
+  blocked walks in a row lead to a rescue. A bot never appears, vanishes or is moved in a
+  player's sight: a seen bot walks out of sight before it fast-travels (away from the player
+  if it is stuck), a bot standing in for a fast trip starts walking when a player comes near,
+  and a bot whose goal is watched appears at an out-of-sight approach spot with a path to the
+  goal and walks in. Bots are never put where they can't walk away from (inside a wall, a
+  sealed nook, on a roof); bots stuck there are moved, and homes there are replaced at
+  start-up. See the README, "Walking and travel". New settings: `playerBots.walkLegTiles`
+  (20), `walkStuckSeconds` (10), `walkBlockMinutes` (10), `playerSightRange` (24) and
+  `walkLog` (false: logs one line per walk event, for diagnosing pathing).
+
 ## v1.4.3 (2026-12-02)
 
 - `SECURITY.md`: report vulnerabilities privately through the repository's Security tab;

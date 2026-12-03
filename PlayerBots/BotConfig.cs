@@ -58,8 +58,14 @@ public static class BotConfig
     /// tiles, a bot thinks this many times less often. 0 disables the saving.</summary>
     public static readonly int IdleThinkMultiplier = Int("idleThinkMultiplier", 10);
 
-    /// <summary>playerBots.playerNearbyRange (tiles).</summary>
+    /// <summary>playerBots.playerNearbyRange (tiles): a player this near makes a bot think at full rate.</summary>
     public static readonly int PlayerNearbyRange = Int("playerNearbyRange", 40);
+
+    /// <summary>
+    /// playerBots.playerSightRange (tiles): a player this near can see a bot or a spot. Bots never
+    /// appear, vanish or get moved within it (fast travel, approach spots, rescues).
+    /// </summary>
+    public static readonly int PlayerSightRange = Int("playerSightRange", 24);
 
     // ---- LLM (KoboldCpp, OpenAI-compatible endpoint) ------------------------------
     /// <summary>playerBots.llmEnabled: off makes bots fall back to canned lines. [BotLlm on|off
@@ -174,8 +180,28 @@ public static class BotConfig
     public static readonly int FarTravelTiles = Int("farTravelTiles", 40);
     public static readonly int FarTravelMsPerTile = Int("farTravelMsPerTile", 350);
 
-    /// <summary>playerBots.walkTimeoutSeconds: give up a walk step (and re-plan) after this.</summary>
+    /// <summary>playerBots.walkTimeoutSeconds: give up a walk step (and re-plan) after this much
+    /// walking, counted in thinks (this / thinkIntervalMs), so a bot thinking 1 tick in N gets N
+    /// times as long. Fast-travel waits don't count. An unwatched bot whose goal stays watched
+    /// this long blocks that goal for walkBlockMinutes.</summary>
     public static readonly int WalkTimeoutSeconds = Int("walkTimeoutSeconds", 150);
+
+    /// <summary>playerBots.walkLegTiles: a walk to a goal farther than this is split into legs of
+    /// about this many tiles, each checked with the pathfinder before it is used. The pathfinder
+    /// only searches a 38-tile box, so keep it well under that. 0 = no legs.</summary>
+    public static readonly int WalkLegTiles = Int("walkLegTiles", 20);
+
+    /// <summary>playerBots.walkStuckSeconds: a walk gives up when it has not got at least one tile
+    /// closer to its current leg in this long, counted in thinks like walkTimeoutSeconds.</summary>
+    public static readonly int WalkStuckSeconds = Int("walkStuckSeconds", 10);
+
+    /// <summary>playerBots.walkBlockMinutes: a goal a bot still failed to reach after a sidestep
+    /// is skipped by that bot's planner for this long.</summary>
+    public static readonly int WalkBlockMinutes = Int("walkBlockMinutes", 10);
+
+    /// <summary>playerBots.walkLog: logs one line per walk outcome (arrived, sidestep, blocked,
+    /// rescue...). For diagnosing pathing; noisy with many bots.</summary>
+    public static readonly bool WalkLog = Bool("walkLog", false);
 
     /// <summary>playerBots.vendorSearchRange: how far from home to look for NPC vendors,
     /// bankers and player shops.</summary>

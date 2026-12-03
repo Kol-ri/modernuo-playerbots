@@ -42,6 +42,9 @@ public sealed class BotStep
     public Point3D Target;
     public int Range = 1;
 
+    /// <summary>The NPC this walk goes to, if any. A give-up blocks the NPC itself, since it wanders.</summary>
+    public Mobile TargetMobile;
+
     // Work / Wait
     public int DurationMs;
     public int TickMs = 2500;                // How often OnTick runs during Work
@@ -50,6 +53,14 @@ public sealed class BotStep
 
     public static BotStep WalkTo(string description, Map map, Point3D target, int range = 1) =>
         new() { Kind = StepKind.Walk, Description = description, Map = map, Target = target, Range = range };
+
+    /// <summary>Walk to where <paramref name="target"/> stands now.</summary>
+    public static BotStep WalkTo(string description, Map map, Mobile target, int range = 1) =>
+        new()
+        {
+            Kind = StepKind.Walk, Description = description, Map = map, Target = target.Location, Range = range,
+            TargetMobile = target
+        };
 
     public static BotStep Work(string description, int durationMs, Action<PlayerMobile> onTick, Action<PlayerMobile> onFinish) =>
         new() { Kind = StepKind.Work, Description = description, DurationMs = durationMs, OnTick = onTick, Action = onFinish };
