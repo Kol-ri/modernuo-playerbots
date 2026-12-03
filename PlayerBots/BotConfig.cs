@@ -106,6 +106,24 @@ public static class BotConfig
     /// <summary>playerBots.replyCooldownSeconds: minimum time between replies from one bot.</summary>
     public static readonly int ReplyCooldownSeconds = Int("replyCooldownSeconds", 6);
 
+    /// <summary>
+    /// playerBots.chatFollowUpSeconds: a player who talks again within this long, without
+    /// naming a bot, gets the answer from the bot that answered them last (if it can still hear).
+    /// </summary>
+    public static readonly int ChatFollowUpSeconds = Int("chatFollowUpSeconds", 30);
+
+    /// <summary>
+    /// playerBots.chatAmbientCooldownSeconds: after a bot answers a player's line that named no
+    /// bot and followed no conversation, no bot answers such a line from that player for this long.
+    /// </summary>
+    public static readonly int ChatAmbientCooldownSeconds = Int("chatAmbientCooldownSeconds", 20);
+
+    /// <summary>
+    /// playerBots.llmBlockedWords: comma-separated words or phrases; an LLM reply containing
+    /// one (as a whole word) is dropped for a canned line, like the built-in list.
+    /// </summary>
+    public static readonly string LlmBlockedWords = String("llmBlockedWords", "");
+
     /// <summary>playerBots.typingMsPerChar: fake "typing" delay per character of a reply.</summary>
     public static readonly int TypingMsPerChar = Int("typingMsPerChar", 60);
 

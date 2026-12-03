@@ -20,6 +20,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Server.Collections;
 using Server.Commands;
 using Server.Items;
 using Server.Logging;
@@ -35,6 +36,14 @@ public static class BotManager
 
     private static readonly List<BotProfile> Profiles = new();
     private static readonly Dictionary<uint, BotBrain> Brains = new();
+
+    // Who answered each player last, and until when a line from them without a name goes to
+    // that bot (chatFollowUpSeconds); and until when that player gets no reply to a line that
+    // named no bot (chatAmbientCooldownSeconds). Tick-count deadlines. Pruned when read and
+    // when they grow past ChatStateLimit.
+    private static readonly Dictionary<Serial, (Serial Bot, long Until)> _followUps = new();
+    private static readonly Dictionary<Serial, long> _ambientUntil = new();
+    private const int ChatStateLimit = 200;
 
     private static readonly string[] SamplePersonas =
     {
@@ -278,14 +287,175 @@ public static class BotManager
             }
         }
 
-        // IDEA: to let bots chat with EACH OTHER, call brain.OnHeard from DeliverReply for
+        // IDEA: to let bots chat with EACH OTHER, call a bot's Answer from DeliverReply for
         // other bots in range - but add a depth/cooldown cap or they will talk forever.
+
+        AnswerSpeech(speaker, e.Speech);
+    }
+
+    /// <summary>
+    /// At most one bot answers each spoken line: the nearest bot named in it; none if it names
+    /// only someone in range who can't answer (a player, a dormant or busy bot); else the bot
+    /// this player is talking with (it answered them within chatFollowUpSeconds); else, unless
+    /// a bot answered such a line from this player within chatAmbientCooldownSeconds, the
+    /// first bot in random order that passes its Chattiness roll. Only bots that can reply
+    /// (alive, in hearing range, off their reply cooldown) take part.
+    /// </summary>
+    private static void AnswerSpeech(Mobile speaker, string text)
+    {
+        // Not `using var`: the shuffle writes through the indexer, which a using variable forbids.
+        var candidates = PooledRefList<BotBrain>.Create();
+
+        try
+        {
+            AnswerSpeech(speaker, text, ref candidates);
+        }
+        finally
+        {
+            candidates.Dispose();
+        }
+    }
+
+    private static void AnswerSpeech(Mobile speaker, string text, ref PooledRefList<BotBrain> candidates)
+    {
+        var now = Core.TickCount;
+        var followUpBot = FollowUpBot(speaker.Serial, now);
+
+        BotBrain named = null;
+        BotBrain followUp = null;
+        var namedDistance = int.MaxValue;
+        var namesSomeone = false;
 
         foreach (var m in speaker.Map.GetMobilesInRange<PlayerMobile>(speaker.Location, BotConfig.HearingRange))
         {
-            if (m != speaker && Brains.TryGetValue(m.Serial.Value, out var brain))
+            if (m == speaker)
             {
-                brain.OnHeard(speaker, e.Speech);
+                continue;
+            }
+
+            var isNamed = BotChat.IsNamed(text, m.Name);
+            namesSomeone |= isNamed;
+
+            if (!Brains.TryGetValue(m.Serial.Value, out var brain) || !brain.CanReply(speaker))
+            {
+                continue;
+            }
+
+            if (isNamed)
+            {
+                var distance = BotEconomy.Distance(speaker.Location, m.Location);
+
+                if (distance < namedDistance)
+                {
+                    named = brain;
+                    namedDistance = distance;
+                }
+            }
+
+            if (m.Serial == followUpBot)
+            {
+                followUp = brain;
+            }
+
+            candidates.Add(brain);
+        }
+
+        if (named != null)
+        {
+            named.Answer(speaker, text);
+            return;
+        }
+
+        // The line is for someone in range who can't answer now (a player, a dormant bot, a bot
+        // on its reply cooldown): another bot answering would be butting in.
+        if (namesSomeone)
+        {
+            return;
+        }
+
+        if (followUp != null)
+        {
+            followUp.Answer(speaker, text);
+            return;
+        }
+
+        if (candidates.Count == 0 || _ambientUntil.TryGetValue(speaker.Serial, out var until) && now - until < 0)
+        {
+            return;
+        }
+
+        // Random order, so the same bot isn't always the first to try.
+        for (var i = candidates.Count - 1; i > 0; i--)
+        {
+            var j = Utility.Random(i + 1);
+            (candidates[i], candidates[j]) = (candidates[j], candidates[i]);
+        }
+
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            if (candidates[i].RollChattiness())
+            {
+                candidates[i].Answer(speaker, text);
+
+                PruneChatState(now);
+                _ambientUntil[speaker.Serial] = now + BotConfig.ChatAmbientCooldownSeconds * 1000L;
+                return;
+            }
+        }
+    }
+
+    /// <summary>The bot this player is talking with, or Serial.MinusOne. Drops an expired entry.</summary>
+    private static Serial FollowUpBot(Serial speaker, long now)
+    {
+        if (!_followUps.TryGetValue(speaker, out var entry))
+        {
+            return Serial.MinusOne;
+        }
+
+        if (now - entry.Until >= 0)
+        {
+            _followUps.Remove(speaker);
+            return Serial.MinusOne;
+        }
+
+        return entry.Bot;
+    }
+
+    /// <summary>A bot is answering <paramref name="speaker"/>: their next lines go to it for chatFollowUpSeconds. Game thread.</summary>
+    internal static void NoteAnswer(Mobile speaker, Mobile bot)
+    {
+        if (speaker == null || bot == null)
+        {
+            return;
+        }
+
+        var now = Core.TickCount;
+        PruneChatState(now);
+        _followUps[speaker.Serial] = (bot.Serial, now + BotConfig.ChatFollowUpSeconds * 1000L);
+    }
+
+    /// <summary>Once either table passes ChatStateLimit entries, drops the expired ones.</summary>
+    private static void PruneChatState(long now)
+    {
+        if (_followUps.Count >= ChatStateLimit)
+        {
+            foreach (var (speaker, entry) in _followUps)
+            {
+                if (now - entry.Until >= 0)
+                {
+                    _followUps.Remove(speaker);
+                }
+            }
+        }
+
+        if (_ambientUntil.Count >= ChatStateLimit)
+        {
+            foreach (var (speaker, until) in _ambientUntil)
+            {
+                if (now - until >= 0)
+                {
+                    _ambientUntil.Remove(speaker);
+                }
             }
         }
     }

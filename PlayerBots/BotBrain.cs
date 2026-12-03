@@ -28,9 +28,28 @@ public sealed class BotBrain
 {
     private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotBrain));
 
-    private static readonly string[] CannedReplies =
+    // Canned lines, used when the LLM is off, backing off or its reply was dropped. Picked by
+    // what the heard line is about (BotChat.Classify). {0} = what the bot is doing, {1} = its job.
+    private static readonly string[] GeneralReplies =
     {
         "hail", "well met", "aye", "heh", "gm anyone about?", "need to restock soon", "lovely day"
+    };
+
+    private static readonly string[] GreetingReplies = { "hail", "well met", "hey there", "o/", "greetings", "hi" };
+
+    private static readonly string[] ThanksReplies = { "np", "no problem", "anytime", "glad to help", "yw" };
+
+    private static readonly string[] FarewellReplies = { "safe travels", "cya", "farewell", "take care", "later" };
+
+    private static readonly string[] TradeReplies =
+    {
+        "not selling much today", "check the vendors by the bank", "got nothing to spare, sorry",
+        "busy {0}, sorry", "just a {1}, try the shops"
+    };
+
+    private static readonly string[] QuestionReplies =
+    {
+        "not sure, sorry", "no idea tbh", "hmm, couldnt tell you", "ask at the bank maybe", "busy {0}, ask someone else?"
     };
 
     public BotProfile Profile { get; }
@@ -1422,33 +1441,41 @@ public sealed class BotBrain
     // ---- Chat ---------------------------------------------------------------------
 
     /// <summary>
-    /// Called by BotManager when someone within hearing range speaks.
-    /// Runs on the game thread.
+    /// Could this bot answer <paramref name="speaker"/> now: alive, not the speaker, and off
+    /// its reply cooldown. Game thread.
+    /// </summary>
+    public bool CanReply(Mobile speaker)
+    {
+        var bot = Body;
+        return bot is { Deleted: false, Alive: true } && speaker != bot && Core.TickCount - _nextReplyAt >= 0;
+    }
+
+    /// <summary>One roll against this bot's Chattiness: true = it feels like talking.</summary>
+    public bool RollChattiness() => Utility.Random(100) < Profile.Chattiness;
+
+    /// <summary>
+    /// Heard <paramref name="text"/> on its own (the party add-on's path; BotManager.OnSpeech
+    /// picks one bot per spoken line instead): answers if named, otherwise if its Chattiness
+    /// roll passes. Game thread.
     /// </summary>
     public void OnHeard(Mobile speaker, string text)
     {
+        if (CanReply(speaker) && (BotChat.IsNamed(text, Profile.Name) || RollChattiness()))
+        {
+            Answer(speaker, text);
+        }
+    }
+
+    /// <summary>
+    /// Answers <paramref name="text"/> from <paramref name="speaker"/>: starts the reply
+    /// cooldown and asks the LLM (a canned line if there is no usable reply). The caller has
+    /// checked CanReply. Game thread.
+    /// </summary>
+    public void Answer(Mobile speaker, string text)
+    {
         var bot = Body;
-
-        if (bot == null || !bot.Alive || speaker == bot)
-        {
-            return;
-        }
-
-        // Cooldown so a bot can't be spammed into replying 20 times a second.
-        if (Core.TickCount - _nextReplyAt < 0)
-        {
-            return;
-        }
-
-        // Always answer if our name was said; otherwise roll against Chattiness.
-        var addressed = text.Contains(Profile.Name, StringComparison.OrdinalIgnoreCase);
-
-        if (!addressed && Utility.Random(100) >= Profile.Chattiness)
-        {
-            return;
-        }
-
         _nextReplyAt = Core.TickCount + BotConfig.ReplyCooldownSeconds * 1000L;
+        BotManager.NoteAnswer(speaker, bot);
 
         // Capture plain strings NOW, on the game thread. The LLM call must not read game state.
         var system = BuildSystemPrompt(bot);
@@ -1456,11 +1483,28 @@ public sealed class BotBrain
         var botSerial = bot.Serial;
         var speakerSerial = speaker.Serial;
 
-        BotLlm.RequestReply(system, user, reply => DeliverReply(botSerial, speakerSerial, user, reply));
+        BotLlm.RequestReply(system, user, reply => DeliverReply(botSerial, speakerSerial, text, reply));
+    }
+
+    /// <summary>A canned line that fits what <paramref name="heard"/> is about.</summary>
+    private string CannedReply(string heard)
+    {
+        var lines = BotChat.Classify(heard) switch
+        {
+            ChatTopic.Greeting => GreetingReplies,
+            ChatTopic.Thanks   => ThanksReplies,
+            ChatTopic.Farewell => FarewellReplies,
+            ChatTopic.Trade    => TradeReplies,
+            ChatTopic.Question => QuestionReplies,
+            _                  => GeneralReplies
+        };
+
+        var line = lines[Utility.Random(lines.Length)];
+        return line.Contains('{') ? string.Format(line, Activity, Profile.Job) : line;
     }
 
     /// <summary>Back on the game thread. Re-check everything: the world has moved on.</summary>
-    private void DeliverReply(Serial botSerial, Serial speakerSerial, string heardLine, string reply)
+    private void DeliverReply(Serial botSerial, Serial speakerSerial, string heard, string reply)
     {
         var bot = World.FindMobile(botSerial) as PlayerMobile;
 
@@ -1469,8 +1513,15 @@ public sealed class BotBrain
             return;
         }
 
-        // LLM failed or timed out -> fall back to a canned line so the bot isn't silent.
-        reply ??= CannedReplies[Utility.Random(CannedReplies.Length)];
+        // A model that echoes the player sounds like a parrot.
+        if (BotChat.SameLine(reply, heard))
+        {
+            logger.Debug("LLM reply rejected (echoes the player): {Text}", reply);
+            reply = null;
+        }
+
+        // LLM failed, timed out or its reply was dropped -> a canned line so the bot isn't silent.
+        reply ??= CannedReply(heard);
 
         // Fake typing time so the answer isn't instant.
         var delay = TimeSpan.FromMilliseconds(Math.Min(reply.Length * BotConfig.TypingMsPerChar, 6000));

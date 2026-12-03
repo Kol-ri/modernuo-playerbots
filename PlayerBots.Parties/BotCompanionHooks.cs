@@ -90,7 +90,7 @@ public static class BotCompanionHooks
                 continue;
             }
 
-            if (to != null || text.Contains(BotCompanion.FirstName(m), StringComparison.OrdinalIgnoreCase))
+            if (to != null || BotChat.IsNamed(text, m.Name))
             {
                 brain.OnHeard(from, text);
             }

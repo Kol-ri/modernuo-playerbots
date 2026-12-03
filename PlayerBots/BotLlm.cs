@@ -187,23 +187,188 @@ public static class BotLlm
         );
     }
 
-    /// <summary>Strip things that break the "I'm a UO player" illusion.</summary>
-    private static string Clean(string text)
+    // UO overhead text is short; very long lines scroll off and look wrong.
+    private const int MaxReplyLength = 120;
+
+    // Replies the model writes this long or longer are not chat lines; not worth cleaning.
+    private const int MaxRawLength = 2000;
+
+    // Whole words or phrases that give the game away (or mean the model refused): a reply
+    // containing one is dropped for a canned line. playerBots.llmBlockedWords adds more.
+    private static readonly string[] BlockedWords = BuildBlockedWords();
+
+    private static string[] BuildBlockedWords()
+    {
+        string[] builtIn =
+        {
+            "ai", "a.i.", "language model", "assistant", "chatbot", "bot", "bots", "npc", "roleplay",
+            "role-play", "ooc", "as an", "i cannot", "i can't help", "openai"
+        };
+
+        var extra = BotConfig.LlmBlockedWords.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var all = new string[builtIn.Length + extra.Length];
+        builtIn.CopyTo(all, 0);
+        extra.CopyTo(all, builtIn.Length);
+        return all;
+    }
+
+    /// <summary>
+    /// Turns a model reply into one short chat line a UO player could have typed, or null
+    /// (use a canned line). Keeps the first line; drops a "Name:" / "Name says:" prefix,
+    /// *actions*, (asides), quotes, markdown and anything outside printable Latin-1 (emojis);
+    /// rejects AI talk, blocked words, links and code-like text; cuts long lines at a sentence
+    /// end or a space. Pure string work: runs off the game thread.
+    /// </summary>
+    internal static string Clean(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
             return null;
         }
 
-        text = text.Trim().Trim('"');
-
-        // UO overhead text is short; very long lines scroll off and look wrong.
-        const int maxLen = 120;
-        if (text.Length > maxLen)
+        if (text.Length > MaxRawLength)
         {
-            text = text[..maxLen].TrimEnd();
+            return Reject("too long", text);
         }
 
-        return text.Length == 0 ? null : text;
+        var line = text.AsSpan().TrimStart();
+        var newline = line.IndexOfAny('\r', '\n');
+
+        if (newline >= 0)
+        {
+            line = line[..newline];
+        }
+
+        Span<char> buffer = stackalloc char[MaxRawLength];
+        var length = 0;
+
+        for (var i = 0; i < line.Length; i++)
+        {
+            var c = line[i];
+
+            // *waves* and (smiles): actions and asides, not speech. An unclosed one is just dropped.
+            if (c is '*' or '(')
+            {
+                var close = line[(i + 1)..].IndexOf(c == '*' ? '*' : ')');
+
+                if (close >= 0)
+                {
+                    i += close + 1;
+                }
+
+                continue;
+            }
+
+            c = c switch
+            {
+                '‘' or '’' => '\'',
+                '“' or '”' => '"',
+                '\t' => ' ',
+                _ => c
+            };
+
+            // Markdown, and anything a UO client can't show (emojis are surrogate pairs, above 0xFF).
+            if (c is '_' or '#' or '`' or ')' || c < 0x20 || c is > '~' and < ' ' || c > 'ÿ')
+            {
+                continue;
+            }
+
+            if (c == ' ' && (length == 0 || buffer[length - 1] == ' '))
+            {
+                continue;
+            }
+
+            buffer[length++] = c;
+        }
+
+        ReadOnlySpan<char> result = StripQuotes(buffer[..length]);
+        result = StripSpeakerPrefix(result);
+
+        var letters = 0;
+
+        for (var i = 0; i < result.Length && letters < 2; i++)
+        {
+            if (char.IsLetter(result[i]))
+            {
+                letters++;
+            }
+        }
+
+        if (letters < 2)
+        {
+            return Reject("no words left", text);
+        }
+
+        if (result.IndexOfAny("<>{}[]") >= 0)
+        {
+            return Reject("brackets", text);
+        }
+
+        if (result.Contains("http", StringComparison.OrdinalIgnoreCase) || result.Contains("www.", StringComparison.OrdinalIgnoreCase))
+        {
+            return Reject("link", text);
+        }
+
+        for (var i = 0; i < BlockedWords.Length; i++)
+        {
+            if (BotChat.ContainsWord(result, BlockedWords[i]))
+            {
+                return Reject($"blocked word '{BlockedWords[i]}'", text);
+            }
+        }
+
+        if (result.Length > MaxReplyLength)
+        {
+            var window = result[..MaxReplyLength];
+            var end = window.LastIndexOfAny(".!?");
+
+            if (end >= 0)
+            {
+                result = window[..(end + 1)];
+            }
+            else
+            {
+                var space = window.LastIndexOf(' ');
+
+                if (space <= 0)
+                {
+                    return Reject("one long word", text);
+                }
+
+                result = window[..space].TrimEnd(",;:- ");
+            }
+        }
+
+        return new string(result);
+    }
+
+    /// <summary>Drops "Name:", "Name says:" and the like (at most 3 words, no digits, so "at 10:30" stays).</summary>
+    private static ReadOnlySpan<char> StripSpeakerPrefix(ReadOnlySpan<char> line)
+    {
+        var colon = line.IndexOf(':');
+
+        if (colon <= 0 || (colon + 1 < line.Length && line[colon + 1] != ' '))
+        {
+            return line;
+        }
+
+        var prefix = line[..colon].Trim();
+        var words = prefix.IsEmpty ? 0 : prefix.Count(' ') + 1;
+        var maxWords = prefix.EndsWith(" says", StringComparison.OrdinalIgnoreCase) ? 4 : 3;
+
+        if (words == 0 || words > maxWords || prefix.IndexOfAnyInRange('0', '9') >= 0)
+        {
+            return line;
+        }
+
+        return StripQuotes(line[(colon + 1)..]);
+    }
+
+    private static ReadOnlySpan<char> StripQuotes(ReadOnlySpan<char> line) => line.Trim().Trim('"').Trim();
+
+    private static string Reject(string reason, string text)
+    {
+        logger.Debug("LLM reply rejected ({Reason}): {Text}", reason, text);
+        return null;
     }
 }
