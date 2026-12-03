@@ -276,8 +276,11 @@ holds what you override.
 | `llmTimeoutSeconds` | `30` | |
 | `llmMaxConcurrent` | `2` | Requests in flight across all bots. Extra requests are dropped, not queued. |
 | `llmBackoffSeconds` | `300` | After a failed request (no server, timeout, HTTP error, bad reply), send none for this long and use canned lines. One warning per back-off, and one line when the server answers again. 0 = retry on every message. |
+| `llmBlockedWords` | `""` | Comma-separated extra words or phrases. An LLM reply that contains one as a whole word is dropped for a canned line, like the built-in list (AI, assistant, bot, NPC, OOC, ...). |
 | `hearingRange` | `12` | Tiles within which bots hear speech. |
 | `replyCooldownSeconds` | `6` | Minimum time between replies from one bot. |
+| `chatFollowUpSeconds` | `30` | A player who speaks again within this long without naming a bot is answered by the bot that answered them last, if it can still hear them. See "Chat". |
+| `chatAmbientCooldownSeconds` | `20` | After a bot answers a line from a player that named no bot and followed no conversation, no bot answers such a line from that player for this long. |
 | `typingMsPerChar` | `60` | Fake typing delay. |
 | `maxMemoryNotes` | `12` | Remembered events per bot. |
 | `shopRange` | `2` | How close a bot must be to a player vendor to buy. |
@@ -372,6 +375,17 @@ stock ModernUO. The patch adds nothing to the world save. Without it (or with
 `playerBots.enabled` off), a dying bot is deleted and its profile is dropped at the next
 start-up, and a bot saved as a ghost loads as a living, ghost-bodied mobile until the patch
 and module are back; nothing fails at load.
+
+### Chat
+
+At most one bot answers each line a player says aloud, chosen among the bots in `hearingRange` that are alive and off their `replyCooldownSeconds`:
+
+1. A bot named in the line, by full or first name as a whole word ("Bob" names Bob Ironhand; "thanks" does not name Hank). If several are named, the nearest answers.
+   If the line names only someone in range who can't answer (a player, a dormant bot, a bot on its reply cooldown), no bot answers it.
+2. Otherwise the bot this player is talking with: the one that answered them within `chatFollowUpSeconds`.
+3. Otherwise, unless a bot answered such a line from this player within `chatAmbientCooldownSeconds`, the first bot in random order that passes its Chattiness roll.
+
+LLM replies are cleaned before a bot says them: only the first line; no "Name:" prefix, *actions*, (asides), quotes, markdown or emojis; cut at the end of a sentence or word to fit 120 characters. A reply that talks like an AI, contains a blocked word (built-in list plus `llmBlockedWords`), a link or brackets, or repeats the player's line is dropped. Whenever there is no usable reply, the bot says a canned line that fits the line it heard (a greeting, thanks, a farewell, trade talk or a question). Rejected replies are logged at Debug level. Party chat (the Parties add-on) keeps its own rules: a companion answers when named or whispered to.
 
 ### Walking and travel
 

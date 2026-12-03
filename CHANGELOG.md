@@ -6,6 +6,16 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+- Chat: at most one bot answers each spoken line: the nearest bot named in it (full or first
+  name as a whole word: "thanks" no longer wakes Hank); none if the line names only someone in
+  range who can't answer; else the bot the player is talking with; else one bot that passes its
+  Chattiness roll. LLM replies are cleaned (first line only; no name prefixes, *actions*,
+  markdown or emojis; AI talk, blocked words, links and echoes dropped; long lines cut at a
+  sentence or word), and canned lines fit what was said (greeting, thanks, farewell, trade,
+  question). Party chat names companions the same way. See the README, "Chat". New settings:
+  `playerBots.chatFollowUpSeconds` (30), `chatAmbientCooldownSeconds` (20) and
+  `llmBlockedWords` (empty).
+
 ## v1.5.0 (2026-12-03)
 
 - Pathing: bots walk long distances in pathfinder-checked legs. A walk that gets no closer
