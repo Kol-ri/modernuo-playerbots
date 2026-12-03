@@ -6,6 +6,15 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+- Idle life: a bot a player can see while it waits (standing around, a deferred rescue, a
+  watched goal) turns, glances at players, shuffles a tile or two, now and then bows or salutes,
+  and rarely emotes; a standing or working bot greets a player who comes close (one bot per
+  player per minute, the same bot once per half hour), and a reply to the greeting goes to that
+  bot. Bots face whoever they answer, and a working bot turns back to its work afterwards. Bots
+  no player is near do none of this. See the README, "Idle life". New settings:
+  `playerBots.idleLife` (true), `idleWanderTiles` (2), `idleEmotePercent` (3), `greetRange` (5),
+  `greetRepeatMinutes` (30) and `greetCooldownSeconds` (60).
+
 ## v1.6.0 (2026-12-03)
 
 - Chat: at most one bot answers each spoken line: the nearest bot named in it (full or first

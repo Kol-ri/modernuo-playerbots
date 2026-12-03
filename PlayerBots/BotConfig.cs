@@ -130,6 +130,32 @@ public static class BotConfig
     /// <summary>playerBots.maxMemoryNotes: how many remembered events a bot keeps.</summary>
     public static readonly int MaxMemoryNotes = Int("maxMemoryNotes", 12);
 
+    // ---- Idle life ----------------------------------------------------------------
+    /// <summary>
+    /// playerBots.idleLife: a bot a player can see while it waits (standing around, a deferred
+    /// rescue, a watched goal) turns, glances at players, shuffles, bows or emotes now and then,
+    /// and a bot that is standing or working greets a player who comes close.
+    /// </summary>
+    public static readonly bool IdleLife = Bool("idleLife", true);
+
+    /// <summary>playerBots.idleWanderTiles: how far an idle bot may shuffle from the spot where its wait began.</summary>
+    public static readonly int IdleWanderTiles = Int("idleWanderTiles", 2);
+
+    /// <summary>
+    /// playerBots.idleEmotePercent: chance, in percent, that an idle action is a text emote
+    /// (*yawns*), at Chattiness 100; quieter bots emote less in proportion. 0 = no text emotes.
+    /// </summary>
+    public static readonly int IdleEmotePercent = Int("idleEmotePercent", 3);
+
+    /// <summary>playerBots.greetRange: tiles within which a standing or working bot may greet a player.</summary>
+    public static readonly int GreetRange = Int("greetRange", 5);
+
+    /// <summary>playerBots.greetRepeatMinutes: a bot greets (or decides not to greet) the same player at most once in this long.</summary>
+    public static readonly int GreetRepeatMinutes = Int("greetRepeatMinutes", 30);
+
+    /// <summary>playerBots.greetCooldownSeconds: after any bot greets a player, no bot greets that player for this long.</summary>
+    public static readonly int GreetCooldownSeconds = Int("greetCooldownSeconds", 60);
+
     // ---- Economy ------------------------------------------------------------------
     /// <summary>playerBots.shopRange: how close a bot must be to a player vendor to buy.</summary>
     public static readonly int ShopRange = Int("shopRange", 2);
