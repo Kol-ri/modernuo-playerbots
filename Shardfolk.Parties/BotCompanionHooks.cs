@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots.Parties / BotCompanionHooks.cs
+//  Shardfolk.Parties / BotCompanionHooks.cs
 //
 //  How a player talks to their companions.
 //
@@ -32,7 +32,7 @@ using Server.Logging;
 using Server.Mobiles;
 using Server.Targeting;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public static class BotCompanionHooks
 {
@@ -54,7 +54,7 @@ public static class BotCompanionHooks
         else
         {
             logger.Warning(
-                "PlayerBots: party handler is {Type}, not the stock one; companions will only hear spoken orders",
+                "Shardfolk: party handler is {Type}, not the stock one; companions will only hear spoken orders",
                 PartyCommands.Handler?.GetType().Name ?? "null"
             );
         }

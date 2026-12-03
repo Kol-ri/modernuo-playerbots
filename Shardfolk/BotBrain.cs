@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotBrain.cs
+//  Shardfolk / BotBrain.cs
 //
 //  One BotBrain per bot. It owns:
 //    - a queue of STEPS (see BotPlan.cs) that make up what the bot is doing
@@ -23,7 +23,7 @@ using Server.Logging;
 using Server.Mobiles;
 using Server.PathAlgorithms;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public sealed class BotBrain
 {
@@ -390,7 +390,7 @@ public sealed class BotBrain
         catch (Exception ex)
         {
             // One bad step must never kill the timer or spam the console forever.
-            logger.Error(ex, "PlayerBots: {Name} failed while '{Activity}'", Profile.Name, Activity);
+            logger.Error(ex, "Shardfolk: {Name} failed while '{Activity}'", Profile.Name, Activity);
             AbortPlan();
             PauseFor(TimeSpan.FromSeconds(15));
         }
@@ -513,12 +513,12 @@ public sealed class BotBrain
                 SetHome(map, newHome);
             }
 
-            logger.Information("PlayerBots: {Name} was {Reason} at {Location}; moved to {Spot}", Profile.Name, reason, bot.Location, spot);
+            logger.Information("Shardfolk: {Name} was {Reason} at {Location}; moved to {Spot}", Profile.Name, reason, bot.Location, spot);
             bot.MoveToWorld(spot, map);
         }
         else
         {
-            logger.Warning("PlayerBots: {Name} is {Reason} at {Location} and no free spot was found nearby or at a spawn point", Profile.Name, reason, bot.Location);
+            logger.Warning("Shardfolk: {Name} is {Reason} at {Location} and no free spot was found nearby or at a spawn point", Profile.Name, reason, bot.Location);
         }
     }
 
@@ -540,7 +540,7 @@ public sealed class BotBrain
             return;
         }
 
-        logger.Information("PlayerBots: {Name}'s home {Home} has no way out; new home {NewHome}", Profile.Name, Home, home);
+        logger.Information("Shardfolk: {Name}'s home {Home} has no way out; new home {NewHome}", Profile.Name, Home, home);
         SetHome(map, home);
     }
 
@@ -580,7 +580,7 @@ public sealed class BotBrain
         if (first)
         {
             logger.Warning(
-                "PlayerBots: {Name} ({Activity}): nowhere to stand at {Target} on {Map} - a waypoint or home there is probably outdated. Check [BotListWaypoints or run [BotResetFacet {Facet}",
+                "Shardfolk: {Name} ({Activity}): nowhere to stand at {Target} on {Map} - a waypoint or home there is probably outdated. Check [BotListWaypoints or run [BotResetFacet {Facet}",
                 Profile.Name, Activity, target, map?.Name, map?.Name
             );
         }
@@ -1550,13 +1550,13 @@ public sealed class BotBrain
         if (_hasWalk)
         {
             logger.Information(
-                "PlayerBots walk: {Name} {Result} ({Activity}): {From} -> {Goal}, {Legs} legs, {Seconds:F1}s, now at {Location}",
+                "Shardfolk walk: {Name} {Result} ({Activity}): {From} -> {Goal}, {Legs} legs, {Seconds:F1}s, now at {Location}",
                 Profile.Name, result, Activity, _walkFrom, _walkGoal, _walkLegs, (Core.TickCount - _walkStartedAt) / 1000.0, bot.Location
             );
         }
         else
         {
-            logger.Information("PlayerBots walk: {Name} {Result} at {Location}", Profile.Name, result, bot.Location);
+            logger.Information("Shardfolk walk: {Name} {Result} at {Location}", Profile.Name, result, bot.Location);
         }
     }
 

@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotPlan.cs
+//  Shardfolk / BotPlan.cs
 //
 //  A bot's day is a queue of STEPS. When the queue is empty, BotJobs.PlanNext() fills it
 //  with the next few steps for that bot's job; the brain then runs them one at a time.
@@ -20,7 +20,7 @@
 using System;
 using Server.Mobiles;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public enum StepKind
 {

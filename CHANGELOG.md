@@ -1,10 +1,24 @@
 # Changelog
 
-All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH` (see
-`CLAUDE.md`, "Versions and releases"); each version here matches the annotated tag `vX.Y.Z` on
-`main`.
+All notable changes to Shardfolk (modernuo-shardfolk), called PlayerBots up to v1.7.0.
+Versions follow `vMAJOR.MINOR.PATCH` (see `CLAUDE.md`, "Versions and releases"); each
+version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
+
+- **Renamed to Shardfolk** (breaking for code, not for data or settings). The repository is
+  now `Kol-ri/modernuo-shardfolk` (the old URL redirects), the namespace is
+  `Server.Shardfolk`, the folders are `Shardfolk/` and `Shardfolk.Parties/`, and the
+  ModernUO patches use the new namespace. Bot classes and every `[Bot*` command keep their
+  names; the module adds no types to the world save, so saves load unchanged.
+- Settings are `shardfolk.*` and `shardfolk.parties.*`. Old `playerBots.*` keys are still
+  read when the new key is missing; start-up logs one warning listing every old key to
+  rename (and any old key ignored because its new one is set too).
+- Data moves to `Data/Shardfolk/`: on the first start without it, `Data/PlayerBots/` is
+  copied across (the old folder is left as a backup and not read again). Profile snapshots
+  go to `Backups/Shardfolk/`.
+- The start-up line is now "Shardfolk X.Y.Z loaded (formerly PlayerBots)", and log lines
+  start with `Shardfolk:`.
 
 ## v1.7.0 (2026-12-03)
 

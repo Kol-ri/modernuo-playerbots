@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotJobs.cs
+//  Shardfolk / BotJobs.cs
 //
 //  THIS IS THE FILE TO EDIT TO CHANGE WHAT BOTS DO.
 //
@@ -39,7 +39,7 @@ using Server.Mobiles;
 using Server.Multis.Deeds;
 using Server.PathAlgorithms;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public static class BotJobs
 {
@@ -643,7 +643,7 @@ public static class BotJobs
         {
             if (!BotEconomy.TryPlaceHouse(b, site))
             {
-                logger.Warning("PlayerBots: {Name} could not place a house at {Site}", b.Name, site);
+                logger.Warning("Shardfolk: {Name} could not place a house at {Site}", b.Name, site);
             }
         }));
     }
@@ -832,6 +832,6 @@ public static class BotJobs
         }
 
         brain.WarnedOnce = true;
-        logger.Warning("PlayerBots: {Name} ({Job}): {Message}", brain.Profile.Name, brain.Profile.Job, message);
+        logger.Warning("Shardfolk: {Name} ({Job}): {Message}", brain.Profile.Name, brain.Profile.Job, message);
     }
 }

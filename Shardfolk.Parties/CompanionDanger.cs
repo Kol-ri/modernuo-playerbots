@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots.Parties / CompanionDanger.cs
+//  Shardfolk.Parties / CompanionDanger.cs
 //
 //  How dangerous a creature is for a given companion, as one number: the creature's threat
 //  divided by the companion's power. Both scores use what a player would judge by:
@@ -14,7 +14,7 @@
 
 using Server.Mobiles;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public enum DangerLevel
 {

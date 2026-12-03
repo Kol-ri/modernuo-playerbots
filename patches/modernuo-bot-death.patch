@@ -8,7 +8,7 @@ index c190c1572..11d8c81c3 100644
  
 +        // Player bots have no Player flag, which Mobile.Alive needs to count a ghost body as dead.
 +        public override bool Alive =>
-+            base.Alive && !(!Player && Body.IsGhost && PlayerBots.BotManager.KeepsBodyOnDeath(this));
++            base.Alive && !(!Player && Body.IsGhost && Shardfolk.BotManager.KeepsBodyOnDeath(this));
 +
          public override void Resurrect()
          {
@@ -19,7 +19,7 @@ index c190c1572..11d8c81c3 100644
          {
 -            base.OnDeath(c);
 +            // Mobile.OnDeath deletes anything without the Player flag; a player bot becomes a ghost instead.
-+            if (!Player && PlayerBots.BotManager.KeepsBodyOnDeath(this))
++            if (!Player && Shardfolk.BotManager.KeepsBodyOnDeath(this))
 +            {
 +                Player = true;
 +

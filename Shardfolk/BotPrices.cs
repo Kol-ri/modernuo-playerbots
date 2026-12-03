@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotPrices.cs
+//  Shardfolk / BotPrices.cs
 //
 //  What NPC shops charge for each item type, so a bot can tell a fair player-vendor price
 //  from an absurd one. Read once from every shop list (SBInfo) in the loaded assemblies -
@@ -12,7 +12,7 @@ using System.Collections.Generic;
 using Server.Logging;
 using Server.Mobiles;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public static class BotPrices
 {
@@ -82,7 +82,7 @@ public static class BotPrices
         }
 
         logger.Information(
-            "PlayerBots: NPC prices for {Items} item types from {Shops} shop lists ({Failed} skipped)",
+            "Shardfolk: NPC prices for {Items} item types from {Shops} shop lists ({Failed} skipped)",
             table.Count,
             shops,
             failed

@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotOrphans.cs
+//  Shardfolk / BotOrphans.cs
 //
 //  Orphan bot bodies: bot bodies whose profile is gone. Profiles are written to bots.json
 //  the moment a bot is created or deleted, bodies only at the next world save, so a stop
@@ -14,7 +14,7 @@
 //  map has no spatial index and is skipped (that is where logged-out players are kept, and
 //  bot bodies never go there).
 //
-//  Start-up logs them, and deletes them when playerBots.removeOrphans is on (default off).
+//  Start-up logs them, and deletes them when shardfolk.removeOrphans is on (default off).
 //  [BotOrphans lists them; [BotOrphans delete (Administrator) deletes them. One that owns a
 //  house is never deleted: that would leave the house without an owner.
 // =====================================================================================
@@ -25,7 +25,7 @@ using Server.Logging;
 using Server.Mobiles;
 using Server.Multis;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public static class BotOrphans
 {
@@ -65,7 +65,7 @@ public static class BotOrphans
         !m.Deleted && m.Account == null && !m.Player && !known.Contains(m.Serial.Value);
 
     /// <summary>
-    /// Start-up: logs every orphan, and deletes them when playerBots.removeOrphans is on.
+    /// Start-up: logs every orphan, and deletes them when shardfolk.removeOrphans is on.
     /// </summary>
     public static void CheckAtStartup()
     {
@@ -79,28 +79,28 @@ public static class BotOrphans
         var unsafeReason = WhyUnsafeToDelete(orphans);
 
         logger.Warning(
-            "PlayerBots: {Count} orphan bot bodies (no profile){Action}",
+            "Shardfolk: {Count} orphan bot bodies (no profile){Action}",
             orphans.Count,
             unsafeReason != null ? $"; NOT deleting them: {unsafeReason}"
-            : BotConfig.RemoveOrphans ? ", deleting them (playerBots.removeOrphans)"
+            : BotConfig.RemoveOrphans ? ", deleting them (shardfolk.removeOrphans)"
             : "; [BotOrphans delete removes them"
         );
 
         foreach (var m in orphans)
         {
-            logger.Warning("PlayerBots:   {Orphan}", Describe(m));
+            logger.Warning("Shardfolk:   {Orphan}", Describe(m));
         }
 
         if (BotConfig.RemoveOrphans && unsafeReason == null)
         {
             var (deleted, kept) = Delete(orphans);
-            logger.Warning("PlayerBots: deleted {Deleted} orphan bot bodies, kept {Kept} that own a house", deleted, kept);
+            logger.Warning("Shardfolk: deleted {Deleted} orphan bot bodies, kept {Kept} that own a house", deleted, kept);
         }
     }
 
     /// <summary>
     /// Null if deleting <paramref name="orphans"/> is safe, else why not. An orphan only means
-    /// something if bots.json was read: with no profiles loaded (PlayerBots disabled, or the
+    /// something if bots.json was read: with no profiles loaded (Shardfolk disabled, or the
     /// file unreadable), or none at all, or at least as many orphans as bots with a profile
     /// (a broken or replaced bots.json, not a few bodies left by an unsaved stop), every bot
     /// would look like an orphan. Then nothing is deleted, automatically or by hand.
@@ -114,7 +114,7 @@ public static class BotOrphans
 
         if (!BotConfig.Enabled || !BotManager.ProfilesLoaded)
         {
-            return "bots.json was not loaded (PlayerBots disabled, or the file could not be read)";
+            return "bots.json was not loaded (Shardfolk disabled, or the file could not be read)";
         }
 
         if (BotManager.ProfileCount == 0)

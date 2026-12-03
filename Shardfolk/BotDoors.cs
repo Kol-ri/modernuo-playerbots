@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotDoors.cs
+//  Shardfolk / BotDoors.cs
 //
 //  Bots open doors the way players do. ModernUO's pathfinder plans through doors only for
 //  creatures that can open them (BaseCreature.CanOpenDoors), so a bot is walled in by any
@@ -13,7 +13,7 @@
 using Server.Items;
 using Server.Multis;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public static class BotDoors
 {
@@ -38,7 +38,7 @@ public static class BotDoors
 
     /// <summary>
     /// Would <paramref name="bot"/> be allowed to open <paramref name="door"/>, by the rules a
-    /// player has? False whenever playerBots.openDoors is off. Staff (a GM standing in for a
+    /// player has? False whenever shardfolk.openDoors is off. Staff (a GM standing in for a
     /// bot in [BotCheckWaypoints) count as a bot that owns no house.
     /// </summary>
     public static bool MayOpen(Mobile bot, BaseDoor door)

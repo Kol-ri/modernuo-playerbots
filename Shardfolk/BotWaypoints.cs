@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotWaypoints.cs
+//  Shardfolk / BotWaypoints.cs
 //
 //  Waypoints are the places bots go to work: mines, forges, trees, dungeon entrances and
 //  hangouts (taverns, bank steps). You create them in game by standing at the spot:
@@ -20,7 +20,7 @@
 //  waypoint is stored as "Both" and works on every facet in BotConfig.Facets, because mines
 //  and towns are at the same coordinates on Felucca and Trammel.
 //
-//  Stored in Data/PlayerBots/waypoints.json - you can also edit that file by hand
+//  Stored in Data/Shardfolk/waypoints.json - you can also edit that file by hand
 //  (while the server is stopped).
 // =====================================================================================
 
@@ -32,7 +32,7 @@ using Server.Commands;
 using Server.Engines.Harvest;
 using Server.Logging;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public class Waypoint
 {
@@ -85,7 +85,7 @@ public static class BotWaypoints
 
     private static List<Waypoint> _all;
 
-    private static string FilePath => Path.Combine(AppContext.BaseDirectory, "Data", "PlayerBots", "waypoints.json");
+    private static string FilePath => Path.Combine(ShardfolkPaths.DataDir, "waypoints.json");
 
     public static List<Waypoint> All
     {

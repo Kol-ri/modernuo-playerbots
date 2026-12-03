@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotEconomy.cs
+//  Shardfolk / BotEconomy.cs
 //
 //  The "do real player things" actions: buy from player vendors, buy from NPC vendors,
 //  and place a house. Each one is a plain static method that takes the bot's body, so
@@ -18,7 +18,7 @@ using Server.Mobiles;
 using Server.Multis;
 using Server.Multis.Deeds;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public static class BotEconomy
 {
@@ -124,7 +124,7 @@ public static class BotEconomy
         item != null && price > 0 && price <= profile.MaxPricePerItem && price <= budgetLeft &&
         price <= FairPriceCap(item) && WantsItem(profile, item);
 
-    /// <summary>The most a bot pays for this listing, using the playerBots.vendor* settings.</summary>
+    /// <summary>The most a bot pays for this listing, using the shardfolk.vendor* settings.</summary>
     public static long FairPriceCap(Item item) =>
         FairPriceCap(item, BotConfig.VendorPriceMultiplier, BotConfig.VendorFlatPriceCap);
 

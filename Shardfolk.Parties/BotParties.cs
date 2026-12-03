@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots.Parties / BotParties.cs
+//  Shardfolk.Parties / BotParties.cs
 //
 //  Registers the party companion add-on with the core (BotAddons) and keeps the per-bot
 //  party state, so the core holds nothing party-specific. Nothing here is saved: parties
@@ -9,7 +9,7 @@
 using System.Collections.Generic;
 using Server.Mobiles;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public sealed class BotParties : IBotAddon
 {
@@ -29,7 +29,7 @@ public sealed class BotParties : IBotAddon
         }
     }
 
-    public string Name => "PlayerBots.Parties";
+    public string Name => "Shardfolk.Parties";
 
     public bool AcceptsPartyInvites => true;
 

@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotAutoWaypoints.cs
+//  Shardfolk / BotAutoWaypoints.cs
 //
 //  [BotAutoWaypoints      (Administrator)
 //
@@ -27,7 +27,7 @@ using Server.Engines.Harvest;
 using Server.Mobiles;
 using Server.Regions;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public static class BotAutoWaypoints
 {

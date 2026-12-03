@@ -1,12 +1,12 @@
 // =====================================================================================
-//  PlayerBots / BotProfile.cs
+//  Shardfolk / BotProfile.cs
 //
 //  A BotProfile is the "soul" of a bot: who it is, how it talks, what it wants.
 //  The *body* is a normal PlayerMobile in the world (saved by ModernUO as usual).
 //  The profile lives in a JSON file next to your shard so you can edit it by hand
 //  while the server is stopped, and so ModernUO's save format is not touched at all.
 //
-//  File:  <Distribution>/Data/PlayerBots/bots.json
+//  File:  <Distribution>/Data/Shardfolk/bots.json
 //
 //  To add your own fields: add a property here, that's it. System.Text.Json will
 //  read/write it automatically. Missing fields in old files just take the default.
@@ -18,7 +18,7 @@ using System.IO;
 using System.Text.Json;
 using Server.Logging;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public class BotProfile
 {
@@ -144,12 +144,12 @@ public static class BotProfileStore
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
-    private static string FilePath => Path.Combine(AppContext.BaseDirectory, "Data", "PlayerBots", "bots.json");
+    private static string FilePath => Path.Combine(ShardfolkPaths.DataDir, "bots.json");
     private static string BakPath => FilePath + ".bak";
     private static string TmpPath => FilePath + ".tmp";
 
-    /// <summary>Where the per-world-save snapshots go (Distribution/Backups/PlayerBots).</summary>
-    public static string SnapshotDir => Path.Combine(AppContext.BaseDirectory, "Backups", "PlayerBots");
+    /// <summary>Where the per-world-save snapshots go (Distribution/Backups/Shardfolk).</summary>
+    public static string SnapshotDir => ShardfolkPaths.BackupDir;
 
     /// <summary>True if the last Load could read neither bots.json nor bots.json.bak.</summary>
     public static bool LoadFailed { get; private set; }
@@ -183,7 +183,7 @@ public static class BotProfileStore
         if (File.Exists(BakPath) && TryRead(BakPath, out var previous))
         {
             logger.Warning(
-                "PlayerBots: bots.json {State}; loaded the previous version, bots.json.bak ({Count} profiles)",
+                "Shardfolk: bots.json {State}; loaded the previous version, bots.json.bak ({Count} profiles)",
                 exists ? "could not be read" : "is missing",
                 previous.Count
             );
@@ -197,7 +197,7 @@ public static class BotProfileStore
             }
             catch (Exception ex)
             {
-                logger.Error(ex, "PlayerBots: could not restore bots.json from bots.json.bak");
+                logger.Error(ex, "Shardfolk: could not restore bots.json from bots.json.bak");
             }
 
             return previous;
@@ -218,9 +218,10 @@ public static class BotProfileStore
         ReadOnly = true;
         ReadOnlyReason = reason;
         logger.Error(
-            "PlayerBots: READ-ONLY: {Reason}. No bots run and bots.json is not written, so nothing is " +
-            "overwritten. Stop the server, restore Data/PlayerBots/bots.json from a snapshot in " +
-            "Backups/PlayerBots (the one matching the world save you run) or repair it, then start again.",
+            "Shardfolk: READ-ONLY: {Reason}. No bots run and bots.json is not written, so nothing is " +
+            "overwritten. Stop the server, restore Data/Shardfolk/bots.json from a snapshot in " +
+            "Backups/Shardfolk (the one matching the world save you run; snapshots from before 2.0.0 are in " +
+            "Backups/PlayerBots) or repair it, then start again.",
             reason
         );
     }
@@ -233,7 +234,7 @@ public static class BotProfileStore
     {
         if (ReadOnly)
         {
-            logger.Error("PlayerBots: not writing bots.json: read-only ({Reason})", ReadOnlyReason);
+            logger.Error("Shardfolk: not writing bots.json: read-only ({Reason})", ReadOnlyReason);
             return;
         }
 
@@ -316,7 +317,7 @@ public static class BotProfileStore
     public static string Serialize(List<BotProfile> profiles) => JsonSerializer.Serialize(profiles, Options);
 
     /// <summary>
-    /// Writes one snapshot as Backups/PlayerBots/bots-yyyy-MM-dd-HH-mm-ss.json and keeps only
+    /// Writes one snapshot as Backups/Shardfolk/bots-yyyy-MM-dd-HH-mm-ss.json and keeps only
     /// the newest <paramref name="keep"/>. Runs on the world-save writer thread: touches files
     /// only, never game state.
     /// </summary>
@@ -339,7 +340,7 @@ public static class BotProfileStore
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "PlayerBots: could not write a profile snapshot in {Dir}", SnapshotDir);
+            logger.Error(ex, "Shardfolk: could not write a profile snapshot in {Dir}", SnapshotDir);
         }
     }
 
@@ -373,11 +374,11 @@ public static class BotProfileStore
         try
         {
             File.Copy(FilePath, copy, true);
-            logger.Error("PlayerBots: the unreadable bots.json was copied to {Copy}", copy);
+            logger.Error("Shardfolk: the unreadable bots.json was copied to {Copy}", copy);
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "PlayerBots: could not copy the unreadable bots.json to {Copy}", copy);
+            logger.Error(ex, "Shardfolk: could not copy the unreadable bots.json to {Copy}", copy);
         }
     }
 

@@ -1,5 +1,5 @@
 // =====================================================================================
-//  PlayerBots / BotManager.cs
+//  Shardfolk / BotManager.cs
 //
 //  Starts everything up, owns the list of brains, listens for player speech, and
 //  provides the admin commands.
@@ -28,7 +28,7 @@ using Server.Mobiles;
 using Server.Network;
 using Server.Regions;
 
-namespace Server.PlayerBots;
+namespace Server.Shardfolk;
 
 public static class BotManager
 {
@@ -112,7 +112,7 @@ public static class BotManager
     /// True if <paramref name="m"/> is a running bot, which becomes a ghost on death like a player
     /// instead of being deleted (bots lack the Mobile.Player flag). Called by ModernUO's
     /// PlayerMobile.OnDeath and Alive (see README, "Bot death patch"); without that patch, or
-    /// with playerBots.enabled off, dying bots are deleted and saved ghosts load as living bodies.
+    /// with shardfolk.enabled off, dying bots are deleted and saved ghosts load as living bodies.
     /// </summary>
     public static bool KeepsBodyOnDeath(Mobile m) => IsBot(m);
 
@@ -136,6 +136,9 @@ public static class BotManager
 
     public static void Initialize()
     {
+        // Every Configure() has run, so every config class has read its keys by now.
+        ShardfolkSettings.ReportLegacyKeys();
+
         if (!BotConfig.Enabled)
         {
             return;
@@ -215,32 +218,32 @@ public static class BotManager
         // so bots will not talk to each other unless you add that explicitly (see OnSpeech).
         EventSink.Speech += OnSpeech;
 
-        logger.Information("PlayerBots {Version} loaded", BotVersion.Version);
-        logger.Information("PlayerBots: {Count} bots started", Brains.Count);
+        logger.Information("Shardfolk {Version} loaded (formerly PlayerBots)", BotVersion.Version);
+        logger.Information("Shardfolk: {Count} bots started", Brains.Count);
 
         // Now rather than on the first shopping trip, so the cost and the count are at start-up.
         BotPrices.Build();
 
         if (BotConfig.RaiseStatsOnStartup)
         {
-            logger.Information("PlayerBots: raised stats of {Count} bots to their job's range", statsRaised);
+            logger.Information("Shardfolk: raised stats of {Count} bots to their job's range", statsRaised);
         }
 
         foreach (var addon in BotAddons.All)
         {
-            logger.Information("PlayerBots: add-on {Addon} loaded", addon.Name);
+            logger.Information("Shardfolk: add-on {Addon} loaded", addon.Name);
         }
 
         if (dormant > 0)
         {
-            logger.Information("PlayerBots: {Dormant} bots left dormant (playerBots.maxActive = {Cap})", dormant, BotConfig.MaxActiveBots);
+            logger.Information("Shardfolk: {Dormant} bots left dormant (shardfolk.maxActive = {Cap})", dormant, BotConfig.MaxActiveBots);
         }
 
         // Optional: keep the population at BotConfig.AutoPopulateTarget (0 = off). Never while
         // read-only: new bots would be written over the profiles that could not be read.
         if (BotProfileStore.ReadOnly)
         {
-            logger.Error("PlayerBots: read-only, so no bots were created (auto-populate skipped)");
+            logger.Error("Shardfolk: read-only, so no bots were created (auto-populate skipped)");
         }
         else if (BotConfig.AutoPopulateTarget > 0)
         {
@@ -259,7 +262,7 @@ public static class BotManager
             return false;
         }
 
-        from.SendMessage(33, $"PlayerBots is read-only: {BotProfileStore.ReadOnlyReason}. See the server log.");
+        from.SendMessage(33, $"Shardfolk is read-only: {BotProfileStore.ReadOnlyReason}. See the server log.");
         return true;
     }
 
@@ -503,7 +506,7 @@ public static class BotManager
     // ---- Commands -----------------------------------------------------------------
 
     [Usage("BotCreate <name> [job]")]
-    [Description("Creates a player bot at your location. Jobs: socialite, crafter, miner, adventurer, mage, merchant, builder. Default: the first job not in playerBots.disabledJobs.")]
+    [Description("Creates a player bot at your location. Jobs: socialite, crafter, miner, adventurer, mage, merchant, builder. Default: the first job not in shardfolk.disabledJobs.")]
     private static void BotCreate_OnCommand(CommandEventArgs e)
     {
         if (RefuseWhileReadOnly(e.Mobile))
@@ -547,7 +550,7 @@ public static class BotManager
 
         SaveProfiles();
 
-        gm.SendMessage($"Created bot {name} ({job}). To customise its persona, edit Data/PlayerBots/bots.json while the server is stopped (keep a copy: a JSON mistake makes the file unreadable).");
+        gm.SendMessage($"Created bot {name} ({job}). To customise its persona, edit Data/Shardfolk/bots.json while the server is stopped (keep a copy: a JSON mistake makes the file unreadable).");
     }
 
     [Usage("BotPopulate <count> [here [radius]]")]
@@ -623,7 +626,7 @@ public static class BotManager
 
     internal static void SaveProfilesAtShutdown() => BotProfileStore.SaveAtShutdown(Profiles);
 
-    /// <summary>True once bots.json was read at start-up. False while PlayerBots is disabled
+    /// <summary>True once bots.json was read at start-up. False while Shardfolk is disabled
     /// or if the file could not be read: then no body can be judged an orphan.</summary>
     internal static bool ProfilesLoaded { get; private set; }
 
@@ -933,7 +936,7 @@ public static class BotManager
         {
             if (!BotPopulator.TryFindNearestSpot(map, location, 8, out var usable, body))
             {
-                logger.Warning("PlayerBots: no spot near {Location} on {Map} that {Name} could walk away from; not created", location, map.Name, name);
+                logger.Warning("Shardfolk: no spot near {Location} on {Map} that {Name} could walk away from; not created", location, map.Name, name);
                 body.Delete();
                 return null;
             }
@@ -975,7 +978,7 @@ public static class BotManager
     [Description("Lists all bots.")]
     private static void BotList_OnCommand(CommandEventArgs e)
     {
-        e.Mobile.SendMessage($"PlayerBots {BotVersion.Version}: {Brains.Count} bots:");
+        e.Mobile.SendMessage($"Shardfolk {BotVersion.Version}: {Brains.Count} bots:");
 
         foreach (var brain in Brains.Values)
         {
@@ -1030,7 +1033,7 @@ public static class BotManager
             }
         }
 
-        e.Mobile.SendMessage($"Bot LLM chat is {(BotConfig.LlmEnabled ? "on" : "off")} (until restart; default from playerBots.llmEnabled).");
+        e.Mobile.SendMessage($"Bot LLM chat is {(BotConfig.LlmEnabled ? "on" : "off")} (until restart; default from shardfolk.llmEnabled).");
 
         var backoff = BotLlm.BackoffSecondsLeft;
         if (BotConfig.LlmEnabled && backoff > 0)
@@ -1140,7 +1143,7 @@ public static class BotManager
 
         var confirm = e.Length > 0 && e.GetString(0).Equals("confirm", StringComparison.OrdinalIgnoreCase);
 
-        // Dormant bots (over playerBots.maxActive) have a profile and body but no brain, so
+        // Dormant bots (over shardfolk.maxActive) have a profile and body but no brain, so
         // walk the profiles rather than the brains.
         var doomed = new List<(BotProfile Profile, Mobile Body)>();
         foreach (var profile in Profiles)

@@ -4,7 +4,7 @@ index 979d5ab9d..330a0f1a9 100644
 +++ b/Projects/UOContent/Context Menus/AddToParty.cs	
 @@ -1,4 +1,5 @@
  using Server.Engines.PartySystem;
-+using Server.PlayerBots;
++using Server.Shardfolk;
  
  namespace Server.ContextMenus
  {
@@ -13,7 +13,7 @@ index 979d5ab9d..330a0f1a9 100644
                  from.SendLocalizedMessage(1008095); // You may only have 10 in your party (this includes candidates).
              }
 -            else if (!targetMobile.Player)
-+            // Player bots lack the Player flag; an installed PlayerBots add-on may answer invites for them.
++            // Player bots lack the Player flag; an installed Shardfolk add-on may answer invites for them.
 +            else if (!targetMobile.Player && !BotManager.AcceptsPartyInvites(targetMobile))
              {
                  from.SendLocalizedMessage(1005444); // The creature ignores your offer.
@@ -23,7 +23,7 @@ index 999b5fd61..592dee1a7 100644
 --- a/Projects/UOContent/Engines/Party/AddPartyTarget.cs
 +++ b/Projects/UOContent/Engines/Party/AddPartyTarget.cs
 @@ -1,3 +1,4 @@
-+using Server.PlayerBots;
++using Server.Shardfolk;
  using Server.Targeting;
  
  namespace Server.Engines.PartySystem
@@ -31,7 +31,7 @@ index 999b5fd61..592dee1a7 100644
                  var p = Party.Get(from);
                  var mp = Party.Get(m);
  
-+                // Player bots lack the Player flag; an installed PlayerBots add-on may answer invites for them.
++                // Player bots lack the Player flag; an installed Shardfolk add-on may answer invites for them.
 +                var npc = !m.Player && !BotManager.AcceptsPartyInvites(m);
 +
                  if (from == m)
