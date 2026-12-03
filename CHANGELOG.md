@@ -6,6 +6,8 @@ All notable changes to modernuo-playerbots. Versions follow `vMAJOR.MINOR.PATCH`
 
 ## Unreleased
 
+## v1.6.0 (2026-12-03)
+
 - Chat: at most one bot answers each spoken line: the nearest bot named in it (full or first
   name as a whole word: "thanks" no longer wakes Hank); none if the line names only someone in
   range who can't answer; else the bot the player is talking with; else one bot that passes its
