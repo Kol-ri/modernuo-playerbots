@@ -238,14 +238,20 @@ dotnet build Projects/Application/Application.csproj -c Release
 (Or revert the old patches with `git apply -R` before the update and apply the new ones
 after it.) If you copied the module in instead, delete the old folder and copy the new one
 to `Projects/UOContent/Custom/Shardfolk`: two copies would both compile and both run.
+Other checkouts of your shard that pull this change keep the old folder (git says
+`unable to rmdir`) after `git submodule update --init`: delete it there too.
 Update your shard's `.gitignore` from `Data/PlayerBots` to `Data/Shardfolk` (see "Data files").
 
 The log then shows `Shardfolk 2.0.0 loaded (formerly PlayerBots)`.
 
-**Optional clean-up**, once the shard has run well on 2.0.0: rename the `playerBots.*` keys
-in `modernuo.json` to `shardfolk.*` (the start-up warning lists them), then delete
-`Distribution/Data/PlayerBots/` and, when you no longer need its snapshots,
-`Distribution/Backups/PlayerBots/`.
+**Optional clean-up**, all of it with the server stopped (a running ModernUO can write
+`modernuo.json` back over your edit, and reads it only at start-up anyway):
+
+- Rename the `playerBots.*` keys in `modernuo.json` to `shardfolk.*`, same values (the
+  start-up warning lists them).
+- Keep `Distribution/Data/PlayerBots/` until 2.0.0 has run cleanly through several world
+  saves (each one writes a snapshot to `Distribution/Backups/Shardfolk/`); then delete it.
+  Delete `Distribution/Backups/PlayerBots/` when you no longer need its older snapshots.
 
 ## Uninstall
 
