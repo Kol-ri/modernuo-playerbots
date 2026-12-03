@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.0.1 (2026-12-03)
+
 - `shardfolk.llmMaxConcurrent` now defaults to 1 (was 2): KoboldCpp answers one request at a
   time. Raise it only if the LLM server runs requests in parallel. A shard that sets the key
   keeps its value.
