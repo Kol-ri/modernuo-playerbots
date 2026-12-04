@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.2.0 (2026-12-04)
+
 - Multi-facet: `"Both"` on waypoints and spawn points now means Felucca and Trammel only (those
   listed in `shardfolk.facets`), not every facet, so Malas, Ilshenar, Tokuno, Ter Mur and custom
   facets never get Britannia's coordinates; `[BotAddWaypoint` stores the facet's own name there,
