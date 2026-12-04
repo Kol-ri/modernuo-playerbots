@@ -66,11 +66,12 @@ Then, in game with an Owner account (the one ModernUO offers to create at first 
    - `[GenerateSpawners Data/Spawns/shared/**/*.json`, plus the spawner folder for your
      expansion: `Data/Spawns/post-uoml/**/*.json` or `Data/Spawns/uoml/**/*.json` (see
      ModernUO's documentation for which one fits your era).
-2. `[BotAutoWaypoints`: waypoints on every facet in `shardfolk.facets` (default Felucca
-   and Trammel).
+2. `[BotAutoWaypoints`: waypoints on each facet in `shardfolk.facets` (default Felucca
+   and Trammel), from that facet's own NPCs, mountains and dungeons.
 3. `[BotAddTownSpawns`: spawn points at every town on the facet you stand on. Run it once
    on each facet in `shardfolk.facets`.
-4. `[BotPopulate 10`: ten bots spread over those spawn points.
+4. `[BotPopulate 10`: ten bots spread over those spawn points (or over the facets in
+   `shardfolk.autoPopulateFacets`, if set).
 
 Bots freeze while no player is online (`shardfolk.pauseWhenEmpty`). A bot whose job finds
 nothing near its home (no mine, no reagent vendor) logs a warning naming what is missing.
@@ -129,10 +130,11 @@ The start-up log then shows `Shardfolk: add-on Shardfolk.Parties loaded`.
 1. Log in with a GameMaster (or higher) account. On a new shard, generate the world first
    (see "Quick start", step 1): `[BotAutoWaypoints` builds from the NPCs and forges in it.
 2. `[BotAutoWaypoints` (Administrator) creates Hangout, Forge, Mine and Dungeon waypoints
-   on every facet in `shardfolk.facets`.
+   on each facet in `shardfolk.facets`, from that facet's own world.
 3. On each facet, `[BotAddTownSpawns` adds a spawn point at every town.
-4. `[BotPopulate 20` creates bots, or set `shardfolk.autoPopulateTarget` to keep a
-   population topped up at start-up.
+4. `[BotPopulate 20` creates bots, or set `shardfolk.autoPopulateTarget` (one total) or
+   `shardfolk.autoPopulateFacets` (a target per facet) to keep a population topped up at
+   start-up.
 5. `[BotCheckWaypoints` reports waypoints bots cannot use; `[BotCheckWaypoints fix` removes
    or narrows them.
 
@@ -146,6 +148,13 @@ Written to `Distribution/Data/Shardfolk/` (next to `ModernUO.dll`):
 | `spawnpoints.json` | Where new bots may appear | `[BotAddSpawn`, `[BotAddTownSpawns`, `[BotResetFacet`, `[BotRetireFacet` |
 | `waypoints.json` | Places bots go to work | `[BotAddWaypoint`, `[BotAutoWaypoints`, `[BotCheckWaypoints fix`, ... |
 | `roads-<facet>.bin` | A facet's road graph (see "Road graph") | `[BotRoads build` |
+
+Each spawn point and waypoint names its facet, or is `"Both"`: Felucca and Trammel, whose
+towns, mines and forges share coordinates. A "Both" entry is used only on those two (and only
+on the ones in `shardfolk.facets`), never on Malas, Ilshenar, Tokuno, Ter Mur or a custom
+facet, which have maps of their own. `[BotAddWaypoint` stores "Both" when you stand on Felucca
+or Trammel (unless you add `this`), and the facet's name anywhere else; the other commands
+always store the facet's name.
 
 `bots.json` belongs to one shard and must match that shard's world save. Do not commit it
 or copy it between shards: a profile whose body is missing is dropped at start-up, and a
@@ -313,10 +322,11 @@ holds what you override. Keys named `playerBots.*` (from before the rename) are 
 |---|---|---|
 | `enabled` | `true` | Master switch. Off = no bots start and the speech hook is not installed. |
 | `maxBots` | `500` | Most bots `[BotCreate`, `[BotPopulate` and auto-populate will create. |
-| `autoPopulateTarget` | `0` | At start-up, create bots until this many exist (never above `maxBots`). Only tops up. 0 = off. |
+| `autoPopulateTarget` | `0` | At start-up, create bots until this many exist (never above `maxBots`). Only tops up. 0 = off. Not used while `autoPopulateFacets` is set. |
+| `autoPopulateFacets` | *(empty)* | A bot target per facet, e.g. `Felucca=1000,Trammel=1000,Malas=400,Tokuno=300,TerMur=300,Ilshenar=300`. At start-up each facet is topped up to its target (by the bots whose home is there, dormant ones included; never above `maxBots` or `maxActive`), and each bot `[BotPopulate` makes (without `here`) goes to the facet furthest below its target. A facet must be in `facets` and have spawn points; others are skipped with a warning. Empty = `autoPopulateTarget`, with bots spread over all spawn points. |
 | `maxActive` | `0` | Only this many bots get a brain; the rest stay hidden and idle until the cap is raised. For a test shard. 0 = no cap. |
 | `devCommands` | `false` | Registers test-only GM commands (`[GoBot`, `[BotChatTest`). |
-| `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to each. The first one is also the fallback facet wherever a bot, spawn point or profile has none of its own. |
+| `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to Felucca and Trammel only, if listed here. The first one is also the fallback facet wherever a bot, spawn point or profile has none of its own. |
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
 | `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see "Job stats") up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
 | `removeOrphans` | `false` | At start-up, delete orphan bot bodies (bodies with no profile, see "Data files") instead of only logging them. Orphans that own a house are kept. |
@@ -722,12 +732,12 @@ once per kind of creature and master, and every gain is logged.
 | `[GoBot` | GameMaster | Teleports you to the nearest active bot. Only with `devCommands`. |
 | `[BotChatTest` | GameMaster | Checks which chat lines name which bot (see "Chat") against fixed cases and prints pass/fail for each. Only with `devCommands`. |
 | `[BotCreate <name> [job]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. Names are one word; an unknown job is refused, with the list of jobs. |
-| `[BotPopulate <count> [here [radius]]` | GameMaster | Creates many bots over the spawn points, or around you. |
+| `[BotPopulate <count> [here [radius]]` | GameMaster | Creates many bots over the spawn points (by facet target if `autoPopulateFacets` is set), or around you. |
 | `[BotDelete <name>` | GameMaster | Deletes a bot and its body. |
 | `[BotUnstick [range]` | GameMaster | Sends bots near you home. |
 | `[BotAddSpawn [radius]` | GameMaster | Adds your location as a spawn point. |
 | `[BotAddTownSpawns [radius]` | GameMaster | Adds a spawn point at every town on your facet. |
-| `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite). |
+| `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite): "Both" on Felucca or Trammel unless `this`, this facet only elsewhere. |
 | `[BotListWaypoints` / `[BotRemoveWaypoint <n>` / `[BotClearWaypoints <kind>` | GameMaster | Manage waypoints. |
 | `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint: a bot must be able to stand there (not on a roof) and walk away from it. |
 | `[BotLlm [on\|off]` | Administrator | Shows or toggles LLM chat until restart, and any back-off still running. `on` also ends a back-off, e.g. after starting the LLM server. |
@@ -736,7 +746,7 @@ once per kind of creature and master, and every gain is logged.
 | `[BotAutoWaypoints` | Administrator | Builds waypoints from the world. |
 | `[BotRoads build [facet]` | Administrator | Builds the road graph of a facet (all facets in `facets` without one), reporting progress; see "Road graph". |
 | `[BotRoads info` / `[BotRoads route` / `[BotRoads tile` | GameMaster | What road graphs are loaded; the route from you to a target, shown with markers for 60 s; the land tile id and name under you. |
-| `[BotRetireFacet <facet>` | Administrator | Deletes a facet's bots, waypoints and spawn points. |
+| `[BotRetireFacet <facet>` | Administrator | Deletes a facet's bots, waypoints and spawn points. Retiring Felucca or Trammel limits "Both" entries to the other one. |
 | `[BotResetFacet <facet> [confirm]` | Administrator | Rebuilds a replaced facet's waypoints and spawn points; keeps its bots. |
 
 ## Branches

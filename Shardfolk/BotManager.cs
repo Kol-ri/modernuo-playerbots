@@ -246,7 +246,7 @@ public static class BotManager
         {
             logger.Error("Shardfolk: read-only, so no bots were created (auto-populate skipped)");
         }
-        else if (BotConfig.AutoPopulateTarget > 0)
+        else if (BotConfig.AutoPopulateTarget > 0 || BotConfig.AutoPopulateFacets.Length > 0)
         {
             BotPopulator.TopUp();
         }
@@ -633,6 +633,19 @@ public static class BotManager
 
     internal static int ProfileCount => Profiles.Count;
 
+    /// <summary>Bots per home facet, dormant bots included.</summary>
+    internal static Dictionary<string, int> BotsPerHomeFacet()
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var p in Profiles)
+        {
+            counts[p.HomeMap] = counts.GetValueOrDefault(p.HomeMap) + 1;
+        }
+
+        return counts;
+    }
+
     /// <summary>The profiles as bots.json text. Game thread only.</summary>
     internal static string SerializeProfiles() => BotProfileStore.Serialize(Profiles);
 
@@ -652,7 +665,7 @@ public static class BotManager
     // ---- Facet changes (e.g. replacing Felucca's map) ------------------------------------
 
     [Usage("BotRetireFacet <facet>")]
-    [Description("For when a facet's map is replaced: deletes the bots living there, removes that facet's waypoints and spawn points, and limits 'Both' entries to the other facets.")]
+    [Description("For when a facet's map is replaced: deletes the bots living there and removes that facet's waypoints and spawn points. Retiring Felucca or Trammel limits 'Both' entries to the other one.")]
     private static void BotRetireFacet_OnCommand(CommandEventArgs e)
     {
         if (RefuseWhileReadOnly(e.Mobile))
@@ -668,16 +681,8 @@ public static class BotManager
 
         var facet = e.GetString(0);
 
-        // Where "Both" entries should now point: the other configured facets.
-        string other = null;
-        foreach (var f in BotConfig.Facets)
-        {
-            if (!f.Equals(facet, StringComparison.OrdinalIgnoreCase))
-            {
-                other = f;
-                break;
-            }
-        }
+        // "Both" entries now point at the other facet of the pair, if bots live there.
+        var other = BotConfig.OtherBothFacet(facet);
 
         // 1. Bots living on that facet.
         var doomed = new List<(uint Serial, BotBrain Brain)>();
@@ -706,7 +711,7 @@ public static class BotManager
         var wpChanged = 0;
         foreach (var w in BotWaypoints.All)
         {
-            if (other != null && w.Map.Equals("Both", StringComparison.OrdinalIgnoreCase))
+            if (other != null && BotConfig.IsBoth(w.Map))
             {
                 w.Map = other;
                 wpChanged++;
@@ -719,7 +724,7 @@ public static class BotManager
         var spRemoved = BotPopulator.SpawnPoints.RemoveAll(s => s.Map.Equals(facet, StringComparison.OrdinalIgnoreCase));
         foreach (var s in BotPopulator.SpawnPoints)
         {
-            if (other != null && s.Map.Equals("Both", StringComparison.OrdinalIgnoreCase))
+            if (other != null && BotConfig.IsBoth(s.Map))
             {
                 s.Map = other;
             }
@@ -791,24 +796,19 @@ public static class BotManager
         var facet = map.Name;
         var confirm = e.Length > 1 && e.GetString(1).Equals("confirm", StringComparison.OrdinalIgnoreCase);
 
-        // "Both" entries were made for Britannia's layout; they move to the other facet.
-        string other = null;
-        foreach (var f in BotConfig.Facets)
-        {
-            if (!f.Equals(facet, StringComparison.OrdinalIgnoreCase))
-            {
-                other = f;
-                break;
-            }
-        }
+        // "Both" entries were made for Britannia's layout. Resetting Felucca or Trammel moves
+        // them to the other one, or removes them if bots don't live there; other facets never
+        // used them.
+        var affectsBoth = BotConfig.IsBothFacet(facet);
+        var other = BotConfig.OtherBothFacet(facet);
 
         bool IsFacet(string name) => name.Equals(facet, StringComparison.OrdinalIgnoreCase);
-        bool IsBoth(string name) => name.Equals("Both", StringComparison.OrdinalIgnoreCase);
+        bool IsBoth(string name) => affectsBoth && BotConfig.IsBoth(name);
 
         var wpFacet = BotWaypoints.All.FindAll(w => IsFacet(w.Map)).Count;
-        var wpBoth = BotWaypoints.All.FindAll(w => IsBoth(w.Map)).Count;
+        var wpBoth = BotWaypoints.All.FindAll(w => BotConfig.IsBoth(w.Map)).Count;
         var spFacet = BotPopulator.SpawnPoints.FindAll(s => IsFacet(s.Map)).Count;
-        var spBoth = BotPopulator.SpawnPoints.FindAll(s => IsBoth(s.Map)).Count;
+        var spBoth = BotPopulator.SpawnPoints.FindAll(s => BotConfig.IsBoth(s.Map)).Count;
 
         var bots = new List<BotBrain>();
         foreach (var brain in Brains.Values)
@@ -819,7 +819,7 @@ public static class BotManager
             }
         }
 
-        var bothTo = other != null ? $"moved to {other}" : "removed";
+        var bothTo = !affectsBoth ? "left alone" : other != null ? $"moved to {other}" : "removed";
 
         if (!confirm)
         {

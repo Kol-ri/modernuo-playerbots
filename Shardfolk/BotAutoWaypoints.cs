@@ -4,7 +4,8 @@
 //  [BotAutoWaypoints      (Administrator)
 //
 //  Builds the waypoint list from what already exists in your world, so you don't have
-//  to visit every town by hand. For each facet in BotConfig.Facets it adds:
+//  to visit every town by hand. For each facet in BotConfig.Facets it adds, from that
+//  facet's own world (entries are stored for that facet, never as "Both"):
 //
 //    Hangout  next to every Banker NPC
 //    Forge    next to every Blacksmith / Weaponsmith NPC (their shops have forges)
