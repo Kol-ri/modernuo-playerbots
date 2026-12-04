@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.1.0 (2026-12-04)
+
 - Road graph: a bot a player sees, walking to a goal more than `walkLegTiles` away, follows a
   route over a per-facet walking graph, so it goes round lakes and mountains and out of walled
   towns; its legs head for the route's next node, and the leg, stuck, sidestep, door and
