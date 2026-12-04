@@ -6,6 +6,14 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Multi-facet: `"Both"` on waypoints and spawn points now means Felucca and Trammel only (those
+  listed in `shardfolk.facets`), not every facet, so Malas, Ilshenar, Tokuno, Ter Mur and custom
+  facets never get Britannia's coordinates; `[BotAddWaypoint` stores the facet's own name there,
+  and `[BotCheckWaypoints` narrows a "Both" waypoint that fails on one of the two. New setting
+  `autoPopulateFacets` (e.g. `Felucca=1000,Trammel=1000,Malas=400`): start-up tops each facet up
+  to its target and `[BotPopulate` sends each new bot to the facet furthest below its target.
+  Empty keeps the old behaviour (`autoPopulateTarget`).
+
 ## v2.1.0 (2026-12-04)
 
 - Road graph: a bot a player sees, walking to a goal more than `walkLegTiles` away, follows a
