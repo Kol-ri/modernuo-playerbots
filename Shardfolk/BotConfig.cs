@@ -39,6 +39,13 @@ public static class BotConfig
     /// more once the target is met. 0 = off; use [BotPopulate instead.</summary>
     public static readonly int AutoPopulateTarget = Int("autoPopulateTarget", 0);
 
+    /// <summary>shardfolk.autoPopulateFacets: bot targets per facet, e.g.
+    /// "Felucca=1000,Trammel=1000,Malas=400". When set, it replaces AutoPopulateTarget: start-up
+    /// tops each facet up to its target, and each new bot from [BotPopulate (without 'here')
+    /// goes to the facet furthest below its target. Empty = AutoPopulateTarget, spread over
+    /// all spawn points.</summary>
+    public static readonly string[] AutoPopulateFacets = List("autoPopulateFacets", "");
+
     /// <summary>shardfolk.maxActive: if above 0, only this many bots get a brain at start-up;
     /// the rest keep their body and profile but are hidden and idle until the cap is raised.
     /// Useful for a test shard that shares a large population. 0 = no cap.</summary>
@@ -160,10 +167,54 @@ public static class BotConfig
     public static readonly int ShopRange = Int("shopRange", 2);
 
     // ---- Facets -------------------------------------------------------------------
-    /// <summary>shardfolk.facets: which facets bots live on. Spawn points and waypoints marked
-    /// "Both" are used on every facet listed (towns, mines and forges share coordinates on
-    /// Felucca and Trammel). Bot CPU cost depends on the number of bots, not facets.</summary>
+    /// <summary>shardfolk.facets: which facets bots live on. Bot CPU cost depends on the
+    /// number of bots, not facets.</summary>
     public static readonly string[] Facets = List("facets", "Felucca,Trammel");
+
+    // A "Both" spawn point or waypoint stands for Britannia's pair only: their towns, mines
+    // and forges share coordinates, while every other facet has a map of its own.
+    private static readonly string[] _bothFacets = { "Felucca", "Trammel" };
+
+    /// <summary>True for an entry stored as "Both" (Felucca and Trammel).</summary>
+    public static bool IsBoth(string entryMap) => entryMap.Equals("Both", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True for Felucca and Trammel, the facets a "Both" entry applies to.</summary>
+    public static bool IsBothFacet(string facet) =>
+        facet != null && Array.Exists(_bothFacets, f => f.Equals(facet, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>True if the facet is listed in shardfolk.facets.</summary>
+    public static bool IsListedFacet(string facet) =>
+        facet != null && Array.Exists(Facets, f => f.Equals(facet, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>True if an entry stored for <paramref name="entryMap"/> ("Both" or a facet
+    /// name) applies on <paramref name="facet"/>.</summary>
+    public static bool AppliesOn(string entryMap, string facet) =>
+        facet != null && (entryMap.Equals(facet, StringComparison.OrdinalIgnoreCase) || IsBoth(entryMap) && IsBothFacet(facet));
+
+    /// <summary>The other facet of the "Both" pair if <paramref name="facet"/> is one of them
+    /// and the other is listed in shardfolk.facets; else null.</summary>
+    public static string OtherBothFacet(string facet)
+    {
+        if (!IsBothFacet(facet))
+        {
+            return null;
+        }
+
+        foreach (var f in _bothFacets)
+        {
+            if (!f.Equals(facet, StringComparison.OrdinalIgnoreCase) && IsListedFacet(f))
+            {
+                return f;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The facets of the "Both" pair that are listed in shardfolk.facets.</summary>
+    public static string[] ListedBothFacets => _listedBothFacets ??= Array.FindAll(Facets, IsBothFacet);
+
+    private static string[] _listedBothFacets;
 
     private static Map _defaultFacet;
 

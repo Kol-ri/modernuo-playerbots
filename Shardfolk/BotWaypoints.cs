@@ -16,9 +16,10 @@
 //    [BotCheckWaypoints [fix]                Tests every waypoint on each facet it applies to;
 //                                            'fix' removes unusable ones (e.g. inside rock)
 //
-//  Add "this" as a third word to limit the waypoint to your current facet. By default a
-//  waypoint is stored as "Both" and works on every facet in BotConfig.Facets, because mines
-//  and towns are at the same coordinates on Felucca and Trammel.
+//  Add "this" as a third word to limit the waypoint to your current facet. Otherwise a
+//  waypoint added on Felucca or Trammel is stored as "Both" and works on both, because mines
+//  and towns are at the same coordinates there. On any other facet it is stored for that
+//  facet only.
 //
 //  Stored in Data/Shardfolk/waypoints.json - you can also edit that file by hand
 //  (while the server is stopped).
@@ -37,7 +38,7 @@ namespace Server.Shardfolk;
 public class Waypoint
 {
     public string Kind { get; set; } = "Mine";   // Mine, Forge, Tree, Dungeon, Hangout
-    public string Map { get; set; } = "Both";    // "Both", "Felucca", "Trammel", ...
+    public string Map { get; set; } = "Both";    // "Both" (Felucca and Trammel), or a facet name
     public int X { get; set; }
     public int Y { get; set; }
     public int Z { get; set; }
@@ -45,10 +46,7 @@ public class Waypoint
 
     public Point3D Location => new(X, Y, Z);
 
-    public bool AppliesTo(Map map) =>
-        map != null &&
-        (Map.Equals("Both", StringComparison.OrdinalIgnoreCase) ||
-         Map.Equals(map.Name, StringComparison.OrdinalIgnoreCase));
+    public bool AppliesTo(Map map) => map != null && BotConfig.AppliesOn(Map, map.Name);
 }
 
 public static class BotWaypoints
@@ -407,11 +405,12 @@ public static class BotWaypoints
 
         var label = e.Length > 1 ? e.GetString(1) : "";
         var thisFacetOnly = e.Length > 2 && e.GetString(2).Equals("this", StringComparison.OrdinalIgnoreCase);
+        var stored = thisFacetOnly || !BotConfig.IsBothFacet(gm.Map.Name) ? gm.Map.Name : "Both";
 
         All.Add(new Waypoint
         {
             Kind = kind,
-            Map = thisFacetOnly ? gm.Map.Name : "Both",
+            Map = stored,
             X = gm.X,
             Y = gm.Y,
             Z = gm.Z,
@@ -419,7 +418,7 @@ public static class BotWaypoints
         });
 
         Save();
-        gm.SendMessage($"Added {kind} waypoint '{label}' at {gm.Location} ({(thisFacetOnly ? gm.Map.Name : "Both")}). {All.Count} total.");
+        gm.SendMessage($"Added {kind} waypoint '{label}' at {gm.Location} ({stored}). {All.Count} total.");
     }
 
     [Usage("BotListWaypoints")]

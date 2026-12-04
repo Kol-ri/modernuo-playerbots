@@ -35,7 +35,8 @@ namespace Server.Shardfolk;
 
 public class SpawnPoint
 {
-    /// <summary>"Both" = pick a random facet from BotConfig.Facets each time; or a facet name.</summary>
+    /// <summary>"Both" = Felucca or Trammel, whichever of them shardfolk.facets lists, picked
+    /// at random each time; or a facet name.</summary>
     public string Map { get; set; } = "Both";
     public int X { get; set; }
     public int Y { get; set; }
@@ -332,8 +333,7 @@ public static class BotPopulator
         var points = new List<SpawnPoint>();
         foreach (var sp in SpawnPoints)
         {
-            var both = sp.Map.Equals("Both", StringComparison.OrdinalIgnoreCase) &&
-                       Array.Exists(BotConfig.Facets, f => f.Equals(map.Name, StringComparison.OrdinalIgnoreCase));
+            var both = BotConfig.IsBoth(sp.Map) && BotConfig.IsBothFacet(map.Name) && BotConfig.IsListedFacet(map.Name);
 
             if (both || sp.Map.Equals(map.Name, StringComparison.OrdinalIgnoreCase))
             {
@@ -376,7 +376,8 @@ public static class BotPopulator
 
     /// <summary>
     /// Create up to <paramref name="count"/> bots. If <paramref name="here"/> is given they
-    /// spawn around that mobile; otherwise they are spread over the spawn points.
+    /// spawn around that mobile. Otherwise they are spread over the spawn points, or, with
+    /// shardfolk.autoPopulateFacets set, each goes to the facet furthest below its target.
     /// Returns how many were actually created.
     /// </summary>
     public static int Populate(int count, Mobile here = null, int hereRadius = 12)
@@ -384,10 +385,9 @@ public static class BotPopulator
         var created = 0;
         var failures = 0;
 
-        // Only spawn points on facets bots live on (BotConfig.Facets); "Both" always qualifies.
+        // Only spawn points on facets bots live on (BotConfig.Facets).
         var points = SpawnPoints.FindAll(sp =>
-            sp.Map.Equals("Both", StringComparison.OrdinalIgnoreCase) ||
-            Array.Exists(BotConfig.Facets, f => f.Equals(sp.Map, StringComparison.OrdinalIgnoreCase)));
+            BotConfig.IsBoth(sp.Map) ? BotConfig.ListedBothFacets.Length > 0 : BotConfig.IsListedFacet(sp.Map));
 
         if (here == null && points.Count == 0)
         {
@@ -396,6 +396,34 @@ public static class BotPopulator
                 string.Join(", ", BotConfig.Facets)
             );
             return 0;
+        }
+
+        var targets = here == null ? FacetTargets : null;
+        Dictionary<string, List<SpawnPoint>> pointsOn = null;
+        Dictionary<string, int> botsOn = null;
+
+        if (targets?.Count > 0)
+        {
+            pointsOn = new Dictionary<string, List<SpawnPoint>>(StringComparer.OrdinalIgnoreCase);
+            botsOn = BotManager.BotsPerHomeFacet();
+
+            foreach (var (facet, _) in targets)
+            {
+                var list = points.FindAll(sp => BotConfig.AppliesOn(sp.Map, facet));
+
+                if (list.Count == 0)
+                {
+                    WarnNoSpawnPoints(facet);
+                    continue;
+                }
+
+                pointsOn[facet] = list;
+            }
+
+            if (pointsOn.Count == 0)
+            {
+                return 0;
+            }
         }
 
         while (created < count && BotManager.BotCount < BotConfig.MaxBots && failures < count * 3 + 10)
@@ -417,12 +445,23 @@ public static class BotPopulator
             }
             else
             {
-                var sp = points[Utility.Random(points.Count)];
+                SpawnPoint sp;
+                string facet;
 
-                // "Both" = any facet listed in BotConfig.Facets (CPU cost is per bot, not per facet).
-                var facet = sp.Map.Equals("Both", StringComparison.OrdinalIgnoreCase)
-                    ? BotConfig.Facets[Utility.Random(BotConfig.Facets.Length)]
-                    : sp.Map;
+                if (pointsOn != null)
+                {
+                    facet = FurthestBelowTarget(targets, pointsOn, botsOn);
+                    var list = pointsOn[facet];
+                    sp = list[Utility.Random(list.Count)];
+                }
+                else
+                {
+                    sp = points[Utility.Random(points.Count)];
+
+                    // CPU cost is per bot, not per facet, so "Both" picks either at random.
+                    var both = BotConfig.ListedBothFacets;
+                    facet = BotConfig.IsBoth(sp.Map) ? both[Utility.Random(both.Length)] : sp.Map;
+                }
 
                 map = ParseMap(facet);
                 where = sp.Label;
@@ -455,6 +494,12 @@ public static class BotPopulator
             if (profile != null)
             {
                 created++;
+
+                if (botsOn != null)
+                {
+                    botsOn[profile.HomeMap] = botsOn.GetValueOrDefault(profile.HomeMap) + 1;
+                }
+
                 logger.Debug("Shardfolk: spawned {Name} ({Job}) at {Where}", profile.Name, profile.Job, where);
             }
             else
@@ -469,9 +514,113 @@ public static class BotPopulator
         return created;
     }
 
-    /// <summary>Called at start-up: top the population up to BotConfig.AutoPopulateTarget.</summary>
+    // The facet with the largest shortfall (target minus bots living there); ties go to the
+    // one listed first.
+    private static string FurthestBelowTarget(
+        List<(string Facet, int Target)> targets, Dictionary<string, List<SpawnPoint>> pointsOn, Dictionary<string, int> botsOn
+    )
+    {
+        string best = null;
+        var bestGap = int.MinValue;
+
+        foreach (var (facet, target) in targets)
+        {
+            if (!pointsOn.ContainsKey(facet))
+            {
+                continue;
+            }
+
+            var gap = target - botsOn.GetValueOrDefault(facet);
+
+            if (gap > bestGap)
+            {
+                best = facet;
+                bestGap = gap;
+            }
+        }
+
+        return best;
+    }
+
+    private static List<(string Facet, int Target)> _facetTargets;
+    private static HashSet<string> _warnedNoSpawnPoints;
+
+    private static void WarnNoSpawnPoints(string facet)
+    {
+        if ((_warnedNoSpawnPoints ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(facet))
+        {
+            logger.Warning(
+                "Shardfolk: no spawn points on {Facet}, so shardfolk.autoPopulateFacets puts no bots there; add them with [BotAddTownSpawns",
+                facet
+            );
+        }
+    }
+
+    /// <summary>
+    /// shardfolk.autoPopulateFacets as (facet, target) pairs, facet names as the maps spell
+    /// them. Entries that are malformed, name no map, or a facet not in shardfolk.facets are
+    /// left out with a warning. Empty when the setting is empty. Read once the maps exist.
+    /// </summary>
+    internal static List<(string Facet, int Target)> FacetTargets
+    {
+        get
+        {
+            if (_facetTargets != null)
+            {
+                return _facetTargets;
+            }
+
+            var list = new List<(string, int)>();
+
+            foreach (var entry in BotConfig.AutoPopulateFacets)
+            {
+                var eq = entry.IndexOf('=');
+                Map map = null;
+
+                if (eq <= 0 || !int.TryParse(entry.AsSpan(eq + 1).Trim(), out var target) || target < 0)
+                {
+                    logger.Warning("Shardfolk: shardfolk.autoPopulateFacets entry '{Entry}' is not <facet>=<count>; ignored", entry);
+                    continue;
+                }
+
+                if (!Map.TryParse(entry[..eq].Trim(), null, out map) || map == null || map == Map.Internal)
+                {
+                    logger.Warning("Shardfolk: shardfolk.autoPopulateFacets entry '{Entry}' names no facet; ignored", entry);
+                    continue;
+                }
+
+                if (!BotConfig.IsListedFacet(map.Name))
+                {
+                    logger.Warning(
+                        "Shardfolk: shardfolk.autoPopulateFacets names {Facet}, which is not in shardfolk.facets; ignored",
+                        map.Name
+                    );
+                    continue;
+                }
+
+                if (list.Exists(t => t.Item1 == map.Name))
+                {
+                    logger.Warning("Shardfolk: shardfolk.autoPopulateFacets names {Facet} twice; the first one counts", map.Name);
+                    continue;
+                }
+
+                list.Add((map.Name, target));
+            }
+
+            return _facetTargets = list;
+        }
+    }
+
+    /// <summary>Called at start-up: top the population up to shardfolk.autoPopulateFacets, or
+    /// else to BotConfig.AutoPopulateTarget.</summary>
     public static void TopUp()
     {
+        if (BotConfig.AutoPopulateFacets.Length > 0)
+        {
+            TopUpFacets();
+            return;
+        }
+
         var target = Math.Min(BotConfig.AutoPopulateTarget, BotConfig.MaxBots);
 
         if (BotConfig.MaxActiveBots > 0)
@@ -486,6 +635,54 @@ public static class BotPopulator
             var made = Populate(missing);
             logger.Information("Shardfolk: auto-populated {Made}/{Missing} bots (target {Target})", made, missing, target);
         }
+    }
+
+    private static void TopUpFacets()
+    {
+        if (BotConfig.AutoPopulateTarget > 0)
+        {
+            logger.Information("Shardfolk: shardfolk.autoPopulateFacets is set, so shardfolk.autoPopulateTarget is not used");
+        }
+
+        var targets = FacetTargets;
+        var botsOn = BotManager.BotsPerHomeFacet();
+        var missing = 0;
+
+        // Only facets that can take bots count, or the rest would go over the others' targets.
+        foreach (var (facet, target) in targets)
+        {
+            if (SpawnPoints.Exists(sp => BotConfig.AppliesOn(sp.Map, facet)))
+            {
+                missing += Math.Max(0, target - botsOn.GetValueOrDefault(facet));
+            }
+            else if (botsOn.GetValueOrDefault(facet) < target)
+            {
+                WarnNoSpawnPoints(facet);
+            }
+        }
+
+        missing = Math.Min(missing, BotConfig.MaxBots - BotManager.BotCount);
+
+        if (BotConfig.MaxActiveBots > 0)
+        {
+            missing = Math.Min(missing, BotConfig.MaxActiveBots - BotManager.BotCount);
+        }
+
+        if (missing <= 0)
+        {
+            return;
+        }
+
+        var made = Populate(missing);
+        botsOn = BotManager.BotsPerHomeFacet();
+
+        var parts = new List<string>(targets.Count);
+        foreach (var (facet, target) in targets)
+        {
+            parts.Add($"{facet} {botsOn.GetValueOrDefault(facet)}/{target}");
+        }
+
+        logger.Information("Shardfolk: auto-populated {Made}/{Missing} bots ({Facets})", made, missing, string.Join(", ", parts));
     }
 
     // ---- Names --------------------------------------------------------------------
