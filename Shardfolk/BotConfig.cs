@@ -252,6 +252,35 @@ public static class BotConfig
     /// </summary>
     public static readonly bool OpenDoors = Bool("openDoors", true);
 
+    // ---- Road graph ---------------------------------------------------------------
+    /// <summary>shardfolk.roadGraph: a watched bot walking farther than walkLegTiles follows a
+    /// route over the facet's road graph ([BotRoads build). Off, or with no graph file, bots
+    /// walk with legs alone.</summary>
+    public static readonly bool RoadGraph = Bool("roadGraph", true);
+
+    /// <summary>shardfolk.roadGridTiles: one graph node per this many tiles. Changing it needs
+    /// a [BotRoads build (a file built with another value is not loaded).</summary>
+    public static readonly int RoadGridTiles = Int("roadGridTiles", 16);
+
+    /// <summary>shardfolk.roadCostFactor: what a step on a road land tile costs, against 1 for
+    /// any other step. Baked into the graph at build time.</summary>
+    public static readonly double RoadCostFactor = Double("roadCostFactor", 0.6);
+
+    /// <summary>shardfolk.roadTileIds: land ids counted as road IN ADDITION to the built-in list
+    /// (dirt roads, cobblestones, flagstone), e.g. "0x547-0x556,0x5A0". Baked in at build time.</summary>
+    public static readonly string RoadTileIds = String("roadTileIds", "");
+
+    /// <summary>shardfolk.roadMaxExpand: a route search gives up after expanding this many nodes.</summary>
+    public static readonly int RoadMaxExpand = Int("roadMaxExpand", 20000);
+
+    /// <summary>shardfolk.roadSearchesPerTick: at most this many route searches per server tick,
+    /// across all bots; the rest wait a think.</summary>
+    public static readonly int RoadSearchesPerTick = Int("roadSearchesPerTick", 2);
+
+    /// <summary>shardfolk.roadPenaltyMinutes: an edge a bot gave up on costs x4 (doubling while
+    /// it keeps failing) for all bots for this long.</summary>
+    public static readonly int RoadPenaltyMinutes = Int("roadPenaltyMinutes", 30);
+
     /// <summary>shardfolk.vendorSearchRange: how far from home to look for NPC vendors,
     /// bankers and player shops.</summary>
     public static readonly int VendorSearchRange = Int("vendorSearchRange", 80);

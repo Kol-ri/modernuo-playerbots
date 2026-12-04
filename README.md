@@ -145,6 +145,7 @@ Written to `Distribution/Data/Shardfolk/` (next to `ModernUO.dll`):
 | `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, whenever bots are created, deleted or moved, with every world save and at shutdown (safely, with `bots.json.bak`; see "Keeping bots.json safe") |
 | `spawnpoints.json` | Where new bots may appear | `[BotAddSpawn`, `[BotAddTownSpawns`, `[BotResetFacet`, `[BotRetireFacet` |
 | `waypoints.json` | Places bots go to work | `[BotAddWaypoint`, `[BotAutoWaypoints`, `[BotCheckWaypoints fix`, ... |
+| `roads-<facet>.bin` | A facet's road graph (see "Road graph") | `[BotRoads build` |
 
 `bots.json` belongs to one shard and must match that shard's world save. Do not commit it
 or copy it between shards: a profile whose body is missing is dropped at start-up, and a
@@ -158,6 +159,7 @@ should gitignore them, for example:
 ```gitignore
 /Distribution/Data/Shardfolk/bots.json
 /Distribution/Data/Shardfolk/bots.json.*
+/Distribution/Data/Shardfolk/roads-*.bin*
 /Distribution/Backups
 ```
 
@@ -348,11 +350,18 @@ holds what you override. Keys named `playerBots.*` (from before the rename) are 
 | `shopRange` | `2` | How close a bot must be to a player vendor to buy. |
 | `farTravelTiles` | `40` | Trips longer than this are fast travel when nobody can see the bot. A bot nobody sees whose goal has a player near it fast-travels to a spot just outside `playerSightRange` of everyone, then walks in (see "Walking and travel"); only if there is no such spot does it stand still and retry every 15 s. |
 | `farTravelMsPerTile` | `350` | Fast-travel time per tile. |
-| `walkTimeoutSeconds` | `150` | Give up a walk step and re-plan after this much walking, counted in think ticks (so a bot thinking 1 tick in N gets N times as long; fast-travel waits don't count). A goal that stays watched this long while its bot waits (no unseen spot to walk in from) is blocked for `walkBlockMinutes`. |
+| `walkTimeoutSeconds` | `150` | Give up a walk step and re-plan after this much walking, counted in think ticks (so a bot thinking 1 tick in N gets N times as long; fast-travel waits don't count). A goal that stays watched this long while its bot waits (no unseen spot to walk in from) is blocked for `walkBlockMinutes`. A walk with a road graph route gets the longer of this and 30 s + 0.6 s per route step (see "Road graph"). |
 | `walkLegTiles` | `20` | Walks farther than this go in legs of about this many tiles, each checked with the pathfinder first (it searches only 38 tiles, so keep this well under that). If the straight leg can't be reached, the bot tries turning up to 180°, then 10- and 6-tile legs, and doesn't double back to where an earlier leg started (after a give-up it may, to back out of a dead end). `0` = no legs. |
 | `walkStuckSeconds` | `10` | A walk gives up when it has not got a tile closer in this long (counted in think ticks, like `walkTimeoutSeconds`); the bot sidesteps and tries once more. A bot a player sees, stuck on the way to a goal more than `farTravelTiles` away, walks out of sight instead and fast-travels. |
 | `walkBlockMinutes` | `10` | A goal a bot still could not reach after sidestepping, or that stayed watched too long, is skipped by that bot for this long. |
 | `walkLog` | `false` | Logs one line per walk event, with the step it belongs to (see "Walking and travel" for the lines). For diagnosing pathing. |
+| `roadGraph` | `true` | A bot a player sees, walking farther than `walkLegTiles`, follows a route over the facet's road graph. Off, or with no graph file for the facet, bots walk with legs alone. See "Road graph". |
+| `roadGridTiles` | `16` | One graph node per this many tiles. A file built with another value is not loaded: run `[BotRoads build` after changing it. |
+| `roadCostFactor` | `0.6` | What a step on a road land tile costs in a route, against 1 for any other step. Baked into the file: rebuild after changing it. |
+| `roadTileIds` | `""` | Land tile ids counted as road **in addition to** the built-in list, as ids and ranges: `"0x547-0x556,0x5A0"`. `[BotRoads tile` shows the id under you. Baked into the file: rebuild after changing it. |
+| `roadMaxExpand` | `20000` | A route search gives up after expanding this many graph nodes. |
+| `roadSearchesPerTick` | `2` | At most this many route searches per server tick, across all bots; the others wait a think. |
+| `roadPenaltyMinutes` | `30` | A route edge a bot gave up on costs 4 times as much for every bot for this long, doubling each time it fails again meanwhile. |
 | `openDoors` | `true` | Bots open closed doors in their way, by player rules: never a locked door, and a house door only in a house the bot owns or co-owns. Off = doors are walls to bots (and count as walls in the walk-away test). See "Walking and travel". |
 | `vendorSearchRange` | `80` | How far from home to look for vendors, bankers and player shops. |
 | `maxWorkDistance` | `800` | How far from home a waypoint may be. |
@@ -515,6 +524,49 @@ through, and a bot that finds no path at all walks to the nearest closed door it
 (within 12 tiles) and opens it. Bots never open a locked door, and open a house door only in a
 house they own or co-own. Doors close again on their own.
 
+**Road graph.** Legs alone head roughly at the goal, so they can't plan a way round a lake or
+out of a walled town. With a road graph (`roadGraph`, built by `[BotRoads build`), a bot a player
+sees, walking to a goal more than `walkLegTiles` away, gets a route once per walk: a chain of
+graph nodes about `roadGridTiles` apart. Its legs then head for the route's next node instead of
+the goal, by the same rules (legs, stuck check, sidestep, doors); leaving sight still comes first.
+After the last node the goal's own legs take over. Bots nobody sees fast-travel as before.
+
+- **The graph.** One node per `roadGridTiles` cell, at the first standable spot (no water, not
+  inside a house or boat) on a spiral of radius 4 round the cell's centre, plus one node per
+  waypoint. Two neighbouring nodes are joined only when ModernUO's pathfinder walks between them
+  both ways. Each waypoint is joined to each of its 8 nearest nodes within 30 tiles that it can
+  walk to and back from, through closed doors a bot may open (`openDoors`; never a locked or a
+  house door), since smithies and banks are often behind one. An edge costs its
+  path's steps, a step on a road tile costing `roadCostFactor`. Road tiles are the built-in list
+  (dirt road 0x071-0x07C, 0x082-0x083 and its edges 0x085-0x0A7; cobblestones 0x3E9-0x3EC,
+  0x685-0x688, 0x68D-0x694, 0x69D-0x6A0; flagstone 0x201-0x204, 0x4EB-0x4EE; stone paver
+  0x563) plus `roadTileIds`. Nodes joined to each other form a *piece* (an island, a dungeon
+  level); there is no route between pieces.
+- **Routes.** The start node is the first of the 3 nodes nearest the bot that it can walk to, and
+  the end node the first of the 3 nearest the goal from which the goal can be walked to; nodes in
+  the other end's piece are tried first. Ends in different pieces: no route, legs only. The search
+  stops after `roadMaxExpand` nodes, and at most `roadSearchesPerTick` searches run per tick.
+- **Following.** A bot that reaches a node heads for the next; it skips one when the node after
+  it is within a leg and the pathfinder reaches it. A bot more than two legs from its route
+  replans. A walk with a route may take longer than `walkTimeoutSeconds`: its timeout is the time
+  walked so far plus 30 s plus 0.6 s per route step, if that is more; the stuck check still ends
+  a walk that gets nowhere.
+- **Failures.** A give-up on a route leg makes that edge cost 4 times as much for every bot for
+  `roadPenaltyMinutes` (doubling while it keeps failing), and the bot replans from where it
+  stands. A second give-up in the same walk drops the route; the walk goes on with legs alone
+  (sidestep, then blocked).
+- **Building.** `[BotRoads build [facet]` (all facets in `facets` without one) runs on the world
+  thread in slices of about 20 ms, so the shard keeps running, and reports progress and, at the
+  end, nodes, edges, pieces, unlinked waypoints and time; the log lists each unlinked waypoint
+  (one no node could be walked to, so walks there get no route). It writes `Data/Shardfolk/roads-<facet>.bin`, used at
+  once; start-up loads the files of the facets in `facets`. Rebuild after changing the map,
+  `roadGridTiles`, `roadCostFactor` or `roadTileIds`, or after adding many waypoints. A file built
+  for another map size or grid, or by another file version, is not loaded (the log says why). The file describes one shard's
+  map: like `waypoints.json`, don't commit it.
+- `[BotRoads route` draws the route from you to a target with markers that disappear after 60 s
+  (and at the next start-up), `[BotRoads info` shows what is loaded, `[BotRoads tile` the land
+  tile under you. `[BotRoads info` also counts each facet's unlinked waypoints.
+
 **Walk log.** With `walkLog` on, each event is one line, with the step in brackets:
 `Shardfolk walk: <name> <event> (<step>): <from> -> <goal>, <legs> legs, <seconds>s, now at <location>`.
 
@@ -537,6 +589,10 @@ house they own or co-own. Doors close again on their own.
 | `out of sight of the goal, walking in`, `goal watched, walking in` | Walking the rest to a watched goal. |
 | `waiting (goal watched)`, `goal clear, fast travelling`, `blocked (goal watched too long)` | No approach spot: waiting for the goal to be unwatched. |
 | `rescue deferred (...)`, `rescue done (...)` | Moving a stuck bot, once nobody sees it. |
+| `route: <n> nodes, <s> steps (cost <c>), <e> expanded, timeout <t> s` | The walk got a road graph route, and its walk timeout. |
+| `replan: ...`, `route leg failed, replanning`, `off route, replanning` | A new route from where the bot stands. |
+| `route dropped` | Second failed route leg in this walk: legs only from now on. |
+| `no route (different pieces)`, `no route (<reason>, <e> expanded)` | No route for this walk: legs only. |
 
 ## Shardfolk.Parties (add-on)
 
@@ -678,6 +734,8 @@ once per kind of creature and master, and every gain is logged.
 | `[BotDeleteFacet [confirm]` | Administrator | Deletes every bot, active or idle, on your facet. Without `confirm` it only counts. |
 | `[BotOrphans [delete]` | GameMaster (`delete`: Administrator) | Lists bot bodies with no profile (name, serial, location, facet, house owner). `delete` removes them, except house owners; refused if `bots.json` looks broken. |
 | `[BotAutoWaypoints` | Administrator | Builds waypoints from the world. |
+| `[BotRoads build [facet]` | Administrator | Builds the road graph of a facet (all facets in `facets` without one), reporting progress; see "Road graph". |
+| `[BotRoads info` / `[BotRoads route` / `[BotRoads tile` | GameMaster | What road graphs are loaded; the route from you to a target, shown with markers for 60 s; the land tile id and name under you. |
 | `[BotRetireFacet <facet>` | Administrator | Deletes a facet's bots, waypoints and spawn points. |
 | `[BotResetFacet <facet> [confirm]` | Administrator | Rebuilds a replaced facet's waypoints and spawn points; keeps its bots. |
 
