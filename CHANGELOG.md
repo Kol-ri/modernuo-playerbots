@@ -6,6 +6,21 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Road graph: a bot a player sees, walking to a goal more than `walkLegTiles` away, follows a
+  route over a per-facet walking graph, so it goes round lakes and mountains and out of walled
+  towns; its legs head for the route's next node, and the leg, stuck, sidestep, door and
+  leave-sight rules stay as they were. `[BotRoads build [facet]` (Administrator) builds
+  `Data/Shardfolk/roads-<facet>.bin` on the world thread in ~20 ms slices; with no file a facet
+  walks exactly as before. Nodes every `roadGridTiles` tiles plus one per waypoint (linked
+  through doors a bot may open), edges checked both ways with ModernUO's pathfinder, road land
+  tiles cheaper. A failed route leg makes that edge cost more for every bot for a while and the
+  bot replans once; a second failure drops the route. A routed walk's timeout is at least 30 s
+  plus 0.6 s per route step. `[BotRoads info`, `route` (markers for 60 s) and `tile`
+  (GameMaster). New settings `roadGraph`, `roadGridTiles`, `roadCostFactor`, `roadTileIds`
+  (added to the built-in road tiles), `roadMaxExpand`, `roadSearchesPerTick`,
+  `roadPenaltyMinutes`. See the README, "Road graph". Roads files are shard data: don't commit
+  them.
+
 ## v2.0.1 (2026-12-03)
 
 - `shardfolk.llmMaxConcurrent` now defaults to 1 (was 2): KoboldCpp answers one request at a

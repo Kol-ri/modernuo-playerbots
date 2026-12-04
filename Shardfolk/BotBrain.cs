@@ -89,6 +89,7 @@ public sealed class BotBrain
     private int _bestDist;                 // Closest the bot has been to the current leg...
     private int _ticksSinceBest;           // ...and walking thinks since; no progress for too long = give up
     private int _walkTicks;                // Thinks spent really walking this step; for the walk timeout
+    private long _walkTimeoutMs;           // The walk timeout: walkTimeoutSeconds, or longer for a route
     private bool _noFastTravel;            // Walking in to a watched goal: really walk the rest of this step
     private bool _escapingSight;           // Watched and getting nowhere: legs lead away from the watchers instead
     private int _legsSinceCheck;           // Legs since the last headway check...
@@ -101,6 +102,15 @@ public sealed class BotBrain
     private int _embeddedChecks;           // Consecutive checks that found it buried or sealed in
     private Point3D _lastEmbedCheckAt;     // Where the bot stood at the last of those checks
     private string _pendingRescue;         // Rescue reason, waiting until no player can see the move
+
+    // Road graph route of the current walk (BotRoads). It only chooses where legs point.
+    private int[] _route;                  // Graph nodes from the start node to the end node
+    private RoadGraph _routeGraph;
+    private int _routeNext;                // Index in _route of the node legs head for
+    private bool _routeTried;              // This walk has searched (or needs no more searches)
+    private int _routeGiveUps;             // Route legs given up on this walk: 1 = replanned, 2 = dropped
+    private bool _legOnRoute;              // The current leg heads for a route node
+    private string _routeWhy = "route";    // walkLog word for the next search: route or replan
 
     // Goals this bot recently could not reach; its planners skip them until they expire.
     private readonly List<BlockedGoal> _blocked = new();
@@ -775,7 +785,7 @@ public sealed class BotBrain
 
         // Counted in thinks spent walking, not wall-clock time: an unwatched bot thinks only
         // 1 tick in N, and its walk must not time out before its stuck check can act.
-        if (++_walkTicks > Math.Max(1, BotConfig.WalkTimeoutSeconds * 1000 / Math.Max(1, BotConfig.ThinkIntervalMs)))
+        if (++_walkTicks > Math.Max(1, _walkTimeoutMs / Math.Max(1, BotConfig.ThinkIntervalMs)))
         {
             if (CloseEnough(bot, step.Target, step.Range))
             {
@@ -832,6 +842,7 @@ public sealed class BotBrain
         _path = null;
         _walkLegs = 0;
         _walkTicks = 0;
+        _walkTimeoutMs = BotConfig.WalkTimeoutSeconds * 1000L;
         _legStarts.Clear();
         _sidestepping = false;
         _doorLeg = null;
@@ -842,6 +853,18 @@ public sealed class BotBrain
         _walkedSinceSeen = false;
         _escapingSight = false;
         _legsSinceCheck = 0;
+        ClearRoute();
+        _routeTried = false;
+        _routeGiveUps = 0;
+    }
+
+    private void ClearRoute()
+    {
+        _route = null;
+        _routeGraph = null;
+        _routeNext = 0;
+        _legOnRoute = false;
+        _routeWhy = "route";
     }
 
     /// <summary>
@@ -902,6 +925,10 @@ public sealed class BotBrain
         _waitingForGoal = false;
         _path = null;
         _walkInFrom = bot.Location;
+
+        // The bot was moved: a route from where it was no longer fits.
+        ClearRoute();
+        _routeTried = false;
         LogWalk(bot, result);
     }
 
@@ -1011,6 +1038,11 @@ public sealed class BotBrain
     {
         if (_path == null)
         {
+            if (!PrepareRoute(bot, goal))
+            {
+                return WalkResult.Walking; // No route search left this tick: try again next think.
+            }
+
             SetLeg(bot, ChooseLeg(bot, goal));
         }
 
@@ -1042,6 +1074,12 @@ public sealed class BotBrain
                 {
                     _escapingSight = true;
                     LogWalk(bot, "no headway while watched, leaving sight");
+                }
+
+                if (!PrepareRoute(bot, goal))
+                {
+                    _path = null; // The next think chooses the leg, once a route search is free.
+                    return WalkResult.Walking;
                 }
 
                 SetLeg(bot, ChooseLeg(bot, goal));
@@ -1098,9 +1136,34 @@ public sealed class BotBrain
             return WalkResult.Walking;
         }
 
+        // A route leg failed: the edge costs more for every bot for a while. The first time the
+        // bot replans from where it stands; the second, the route goes and the rules below
+        // (sidestep, then block) take over.
+        if (_legOnRoute && _route != null)
+        {
+            if (_routeNext > 0)
+            {
+                _routeGraph.Penalize(_route[_routeNext - 1], _route[_routeNext]);
+            }
+
+            ClearRoute();
+
+            if (_routeGiveUps++ == 0)
+            {
+                _routeTried = false;
+                _routeWhy = "replan";
+                LogWalk(bot, "route leg failed, replanning");
+                return WalkResult.Walking;
+            }
+
+            _routeTried = true;
+            LogWalk(bot, "route dropped");
+        }
+
         if (_goalGiveUps++ == 0 && TrySidestep(bot, out var side))
         {
             _sidestepping = true;
+            _legOnRoute = false;
             SetLeg(bot, side);
             LogWalk(bot, "sidestep");
             return WalkResult.Walking;
@@ -1250,15 +1313,25 @@ public sealed class BotBrain
     /// line to the goal, then turned 30, 60 ... 180 degrees either side, then the same at the
     /// shorter ShortLegTiles lengths. Spots near where earlier legs of this walk started are
     /// skipped, so a bot that turned away doesn't walk straight back. If nothing passes, the
-    /// straight leg (and the stuck check) it is.
+    /// straight leg (and the stuck check) it is. Escape legs come first; on a road graph route
+    /// the route's next node stands in for the goal.
     /// </summary>
     private Point3D ChooseLeg(PlayerMobile bot, Point3D goal)
     {
         _doorLeg = null;
 
+        _legOnRoute = false;
+
         if (_escapingSight && TryChooseEscapeLeg(bot, out var away))
         {
             return away;
+        }
+
+        // On a route, legs head for its next node instead of the goal, by the same rules.
+        if (_route != null)
+        {
+            goal = _routeGraph.Point(_route[_routeNext]);
+            _legOnRoute = true;
         }
 
         var from = bot.Location;
@@ -1356,6 +1429,132 @@ public sealed class BotBrain
 
         _legStarts.Add(from);
         return result;
+    }
+
+    // Walk timeout of a walk with a route: max(walkTimeoutSeconds, walked + RouteSlackMs + steps x RouteMsPerStep).
+    private const int RouteSlackMs = 30000;
+    private const int RouteMsPerStep = 600;
+
+    /// <summary>
+    /// Before a leg is chosen: moves along the current route, or plans one. A walk plans once,
+    /// when its goal is more than WalkLegTiles away and the facet has a road graph, and again
+    /// after a failed route leg or when the bot is more than two legs off its route. False when
+    /// a search is needed but this tick's roadSearchesPerTick are used up.
+    /// </summary>
+    private bool PrepareRoute(PlayerMobile bot, Point3D goal)
+    {
+        var legTiles = BotConfig.WalkLegTiles;
+        var dist = BotEconomy.Distance(bot.Location, goal);
+
+        if (_route != null)
+        {
+            AdvanceRoute(bot, goal, legTiles, dist);
+        }
+
+        if (_route != null || _routeTried || _escapingSight || legTiles <= 0 || dist <= legTiles ||
+            BotRoads.For(bot.Map) is not { } graph)
+        {
+            return true;
+        }
+
+        if (!BotRoads.TryTakeSearch())
+        {
+            return false;
+        }
+
+        _routeTried = true;
+        var why = _routeWhy;
+        _routeWhy = "route";
+        var plan = BotRoads.Plan(bot, bot.Map, bot.Location, goal);
+
+        switch (plan.Outcome)
+        {
+            case RouteOutcome.Found:
+                {
+                    _route = plan.Nodes;
+                    _routeGraph = graph;
+                    _routeNext = 0;
+
+                    // A route is longer than the straight line, so its walk may take longer: the
+                    // time walked so far, plus 30 s, plus RouteMsPerStep for each of its steps.
+                    var walkedMs = (long)_walkTicks * BotConfig.ThinkIntervalMs;
+                    _walkTimeoutMs = Math.Max(_walkTimeoutMs, walkedMs + RouteSlackMs + (long)plan.Steps * RouteMsPerStep);
+
+                    LogWalk(
+                        bot,
+                        $"{why}: {plan.Nodes.Length} nodes, {plan.Steps} steps (cost {plan.Cost / 10}), {plan.Expanded} expanded, timeout {_walkTimeoutMs / 1000} s"
+                    );
+                    AdvanceRoute(bot, goal, legTiles, dist);
+                    break;
+                }
+            case RouteOutcome.DifferentPieces:
+                {
+                    LogWalk(bot, "no route (different pieces)");
+                    break;
+                }
+            default:
+                {
+                    LogWalk(bot, $"no route ({plan.Outcome}, {plan.Expanded} expanded)");
+                    break;
+                }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Passes the route nodes the bot has reached, and the next one too when the node after it
+    /// is within a leg and the pathfinder reaches it. Ends the route near its end or the goal;
+    /// a bot more than two legs from every remaining node replans.
+    /// </summary>
+    private void AdvanceRoute(PlayerMobile bot, Point3D goal, int legTiles, int goalDist)
+    {
+        var from = bot.Location;
+
+        if (goalDist <= legTiles)
+        {
+            ClearRoute();
+            return;
+        }
+
+        var g = _routeGraph;
+
+        while (_routeNext < _route.Length && BotEconomy.Distance(from, g.Point(_route[_routeNext])) <= 2)
+        {
+            _routeNext++;
+        }
+
+        if (_routeNext >= _route.Length)
+        {
+            ClearRoute(); // Past the end node: the goal's own legs take over.
+            return;
+        }
+
+        var nearest = int.MaxValue;
+
+        for (var i = Math.Max(0, _routeNext - 1); i < _route.Length; i++)
+        {
+            nearest = Math.Min(nearest, BotEconomy.Distance(from, g.Point(_route[i])));
+        }
+
+        if (nearest > 2 * legTiles)
+        {
+            ClearRoute();
+            _routeTried = false;
+            _routeWhy = "replan";
+            LogWalk(bot, "off route, replanning");
+            return;
+        }
+
+        if (_routeNext + 1 < _route.Length)
+        {
+            var after = g.Point(_route[_routeNext + 1]);
+
+            if (BotEconomy.Distance(from, after) <= legTiles && new MovementPath(bot, after).Success)
+            {
+                _routeNext++;
+            }
+        }
     }
 
     /// <summary>
